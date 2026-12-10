@@ -147,7 +147,9 @@ SETTINGS_NOTES: dict[str, dict] = {
     "resumeonstart": dict(group="Saving", original=None,
         description="When you press Play, the game resumes from the most recent saved moment, an autosave or one of yours, instead of starting at the title."),
     "camera": dict(group="Camera", original=0,
-        description="Lets the right stick turn the camera freely, wherever the game's own camera is able to turn. Off leaves the camera exactly as the game moves it."),
+        description="Lets the right stick turn the camera freely, wherever the game's own camera is able to turn. When the game shows something on its own, such as a door unlocking after a switch, the view comes back behind Link once it ends. Off leaves the camera exactly as the game moves it."),
+    "camerahold": dict(group="Camera", original=0,
+        description="With the free camera on, whether what Link does on his own hands the view back to the game's camera. Until an action is the game's own way: a climb, a ledge hang, a push or a pull, a jump, a fall or a sword's swing hands the view back, and the right stick takes it again from there. Through actions keeps the view where the stick put it through all of those, following him at that angle; Z targeting, talking, aiming, first person and a scene the game shows on its own, such as a door unlocking, still hand it back. Shown only while the free camera is on."),
     "cameraaxes": dict(group="Camera", original=0,
         description="Which way the free camera moves when you push the stick. Only has an effect when the free camera is on."),
     "aimaxes": dict(group="Camera", original=0,
@@ -166,7 +168,7 @@ SETTINGS_NOTES: dict[str, dict] = {
     "lowhealthbeep": dict(group="Game", original=0,
         description="Whether the alarm sounds while your health is low. The heart still beats and turns red either way."),
     "screenshots": dict(group="Program", original=None,
-        description="Lets the Screenshot control (F12 by default; change it in Controls) save a picture at Screenshot size into your Pictures folder, in a folder for each day. Screenshots show decides whether it holds the game alone or the whole window. Photo mode's own picture control takes a picture whether this is on or not."),
+        description="Lets the Screenshot control (F12 by default; change it in Controls) save a picture at Screenshot size into your Pictures folder, in a folder for each day. Screenshots show decides whether it holds the game alone or the whole window. Photo mode's own picture control takes a picture whether this is on or not. While the program draws through Vulkan, which some graphics cards are moved to, no picture can be taken yet, and the control says so."),
     "comparisonshots": dict(group="Development", original=None, debug=True,
         description="Makes the Screenshot control save a before and after pair instead: the game holds still, one picture is taken with your settings, then one exactly as the original console showed it (4:3, original resolution, no antialiasing, no texture pack, no traced lighting), and everything is put back. For development only."),
     "screenshotshows": dict(group="Program", original=None,
@@ -180,7 +182,7 @@ SETTINGS_NOTES: dict[str, dict] = {
     "photomode": dict(group="Program", original=None,
         description="Lets the Photo mode control (F10 or the left stick's press by default) freeze the game where it stands and pause its sound, so you can change any setting and see it on the same frame, move the camera around the frozen scene, show, dim or hide the game's HUD (it starts as HUD in photo mode says), and take the same picture at every setting. Take a picture (Space or the bottom face button by default) saves it to your Pictures folder at Screenshot size, with Screenshots on or off. A row along the bottom of the picture shows each control as it is bound on the keyboard or controller in use, and its own control (C or the right face button by default) hides it. Every one of these can be changed in Controls. Press the Photo mode control again to carry on."),
     "videorecording": dict(group="Program", original=None,
-        description="Lets the Record video control (F7 by default; change it in Controls) start and stop a recording of what you play, saved as an MP4 ready to upload into your Videos folder. The Pause video control (F8 by default) pauses and resumes the same video, so a run of chosen moments ends up in one file. Video shows decides whether the program's menus are in it, and Video sound whether the game's sound is."),
+        description="Lets the Record video control (F7 by default; change it in Controls) start and stop a recording of what you play, saved as an MP4 ready to upload into your Videos folder. The Pause video control (F8 by default) pauses and resumes the same video, so a run of chosen moments ends up in one file. Video shows decides whether the program's menus are in it, and Video sound whether the game's sound is. While the program draws through Vulkan, which some graphics cards are moved to, no video can be recorded yet, and the control says so."),
     "videoshows": dict(group="Program", original=None,
         description="What a video records: the game alone, without any of this program's menus, or the whole window, the game with every menu, toast and plate over it, so using photo mode or the menus can be shown. Either way it is drawn again at Video size, the whole window with its menus drawn at that size too rather than stretched."),
     "videosize": dict(group="Program", original=None,
@@ -274,12 +276,6 @@ SETTINGS_NOTES: dict[str, dict] = {
         description="Whether the menus make a small sound as you move, choose, change a value, go back, and open or close them. In play they are the game's own menu sounds."),
     "menusoundvolume": dict(group="Program", original=None,
         description="With Menu sounds on: how loud they are, scaled by Volume as well."),
-    "resizerefresh": dict(group="Development", original=None, debug=True,
-        description="Temporary, while a fault is found: after the window or the interface size changes, the page's rows are refreshed and the focus put back in view. For development only."),
-    "scalereload": dict(group="Development", original=None, debug=True,
-        description="Temporary, while a fault is found: a change of interface size applies every stylesheet again, so every size follows it. For development only."),
-    "smoothscroll": dict(group="Development", original=None, debug=True,
-        description="Temporary, while a fault is found: lists scroll smoothly to the focus rather than at once. For development only."),
     "interfacesize": dict(group="Program", original=None,
         description="How large this program's menus are drawn. Automatic suits the screen: 100% on a 1920 by 1080 screen, smaller on a smaller one and larger on a larger one, in the launcher and the game alike. A chosen size is used whenever the window has room for it. The button prompts along the bottom never go smaller than 100%."),
     # THE PACK ROW'S OPTIONS ARE THE PERSON'S FOLDER (2026-10-08). The table carries only "Off";
@@ -303,7 +299,7 @@ SETTINGS_NOTES: dict[str, dict] = {
 LIGHTING_NOTES: dict[str, dict] = {
     "raytracing": dict(group="Lighting", original=0,
         why="Off is the original picture. With it off the game lights itself exactly as the console did, and draws its own shadows under the characters.",
-        description="The master switch for traced lighting. With it on, light is followed through the scene rather than painted on by the game, so shadows and bounced light are worked out from where the lights actually are. It needs a graphics card that supports DirectX Raytracing; on one that does not, these rows do nothing and the Lighting page says so. In a place the game draws as a painted backdrop, such as a shop, the game's own lighting is used either way."),
+        description="The master switch for traced lighting. With it on, light is followed through the scene rather than painted on by the game, so shadows and bounced light are worked out from where the lights actually are. It needs a graphics card that supports DirectX Raytracing, with the program drawing through Direct3D 12; on a card that cannot trace, or while the program draws through Vulkan, these rows do nothing and the Lighting page says so. In a place the game draws as a painted backdrop, such as a shop, the game's own lighting is used either way."),
     "shadows": dict(group="Lighting", original=None,
         description="Whether the sun casts traced shadows, and indoors the room's own light. Torches, fairies and windows cast theirs either way. The game's painted shadows under characters stay hidden while Ray traced lighting is on, so with this off a character in the sun has no shadow at all."),
     "shadowsoftness": dict(group="Lighting", original=None,
@@ -382,30 +378,10 @@ LIGHTING_NOTES: dict[str, dict] = {
         description="A final blur across the traced lighting, which removes what is left of the grain."),
     "inspect": dict(group="Development", original=None, debug=True,
         description="Replaces the picture with a single stage of how it was drawn, such as the shadows alone or how many frames of history each pixel has. It is a tool for working out why the lighting looks wrong, and it makes the game unplayable while it is on."),
-    "experiment": dict(group="Development", original=None, debug=True,
-        description="Undoes one piece of the lighting math at a time, so a particular look can be traced to the step that causes it. For development only."),
     "windowshafts": dict(group="Lighting", original=None,
         description="Shafts of daylight in the air below a window, brightest at the glass and fading as the light falls, lit by the window's own traced light so a pillar standing in one cuts a gap through it. Only in the Temple of Time, the one place whose windows give light. The game's own painted beam is still drawn beside them."),
     "shaftlength": dict(group="Lighting", original=None,
         description="How far down toward the floor a window's shaft of light carries before it fades away, measured on each window's own fall, so a high window's shaft reaches as far down as a low one's."),
-    "lightstone": dict(group="Development", original=None, debug=True,
-        description="Whether a torch's or a fairy's traced light stops at the stone around it or reaches a little way through, so a flame set into a wall can be compared both ways. For development only."),
-    "glowtest": dict(group="Development", original=None, debug=True,
-        description="How the round glow around a torch or a fairy is hidden when something stands in front of it: all at once when its center is covered, as the original game did, or a pixel at a time. For development only."),
-    "windowaim": dict(group="Development", original=None, debug=True,
-        description="Which window's traced light the aim rows below move: every window, or one by its number. For development only."),
-    "windowaimfrom": dict(group="Development", original=None, debug=True,
-        description="Whether that light falls at its window's own slope or the way the game's drawn beam fell. For development only."),
-    "windowtilt": dict(group="Development", original=None, debug=True,
-        description="Makes that light fall more steeply or more shallowly, a degree at a time, which moves where it lands nearer or further. For development only."),
-    "windowturn": dict(group="Development", original=None, debug=True,
-        description="Turns that light left or right, a degree at a time. For development only."),
-    "windowmovex": dict(group="Development", original=None, debug=True,
-        description="Moves that light along the world's x axis. For development only."),
-    "windowmovey": dict(group="Development", original=None, debug=True,
-        description="Moves that light up or down. For development only."),
-    "windowmovez": dict(group="Development", original=None, debug=True,
-        description="Moves that light along the world's z axis. For development only."),
 }
 
 
@@ -471,11 +447,6 @@ def main() -> None:
     if live_settings.get("recorder"):
         live_settings["recorder"] = 0
     live_lighting["inspect"] = 0
-    live_lighting["experiment"] = 0
-    # The windows' aim (2026-10-08) is a tool for lining a light up, not a setting.
-    for key, start in (("windowaim", 0), ("windowaimfrom", 0), ("windowtilt", 15), ("windowturn", 15),
-                       ("windowmovex", 9), ("windowmovey", 9), ("windowmovez", 9)):
-        live_lighting[key] = start
 
     settings = build(read_rows(SETTINGS_CPP), SETTINGS_NOTES, live_settings)
     lighting = build(read_rows(LIGHTING_CPP), LIGHTING_NOTES, live_lighting)

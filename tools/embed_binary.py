@@ -4,7 +4,7 @@ Build time only, never shipped. RT64 has its own helper for this, but its CMake 
 paths against RT64's own PROJECT_SOURCE_DIR, so they cannot compile a shader that lives in our
 tree. This does the same job for ours without reaching into a vendored library's internals.
 
-    python tools/embed_binary.py <input.dxil> <symbol_name> <output.h>
+    python tools/embed_binary.py <input blob> <symbol_name> <output.h>
 """
 
 import io

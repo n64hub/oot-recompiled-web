@@ -56,6 +56,15 @@ namespace oot::launch {
     // browser's path field and is validated like any other.
     void request_pick_rom();
     void request_play();
+    // Play with this run's saves in a throwaway folder, when the person chose it because their
+    // own saves folder is out of reach (places::saves_problem).
+    void request_play_without_saving();
+    // The saves folder (the owner, 2026-12-02, design cc2c7ac4), before the game starts: the
+    // folder picker, whose pick goes to the menu as a plan for its confirm step, and that step's
+    // Use this folder, which copies and records it (places::apply_saves_move) and tells the menu
+    // how it went. `then_play` when it was asked for on the way to Play, which then follows.
+    void request_pick_saves_folder(bool then_play);
+    void request_move_saves(const std::filesystem::path& picked, bool then_play);
     void request_quit();
     // A person asking to close (the window's close button, Alt+F4, the menu's Quit): in play, with
     // the menus up and no quit already under way, "Close Game?" is asked first (ui_shell.h,

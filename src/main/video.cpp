@@ -33,6 +33,7 @@
 #include <vector>
 
 #include "game/moments.h"
+#include "game/render.h"
 #include "main/microphone.h"
 #include "main/places.h"
 #include "ui/ui_settings.h"
@@ -982,6 +983,11 @@ namespace oot::video {
                     if (g_state != State::Idle) {
                         return;
                     }
+                }
+                if (!oot::renderer::reads_pictures_back()) {
+                    std::fprintf(stderr, "[video] not started: the graphics API in use cannot read the picture back\n");
+                    oot::moments::notice("Video recording needs Direct3D 12 for now");
+                    return;
                 }
                 g_state = State::Starting;
                 g_failed = false;

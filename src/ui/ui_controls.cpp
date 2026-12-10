@@ -37,6 +37,15 @@ namespace oot::ui::controls {
         constexpr const char* GYRO_AXES[GYRO_AXES_COUNT] = {
             "As the controller turns", "Invert left and right", "Invert up and down", "Invert both" };
 
+        // The gyro sensitivity a row stands for: turning left and right, or tilting up and down.
+        int& gyro_sensitivity(Profile& p, RowKind which) {
+            return which == RowKind::GyroSensitivityX ? p.gyro_sensitivity_x_percent : p.gyro_sensitivity_y_percent;
+        }
+
+        const char* gyro_sensitivity_label(RowKind which) {
+            return which == RowKind::GyroSensitivityX ? "Gyro sensitivity, left and right" : "Gyro sensitivity, up and down";
+        }
+
         bool is_pad(int index) {
             return index > 0 && index < static_cast<int>(g_devices.size());
         }
@@ -83,7 +92,8 @@ namespace oot::ui::controls {
                     (void)current_bindings(*live(), own);
                     if (own.gyro) {
                         g_rows.push_back(Row{ RowKind::GyroLook, GameInput::A });
-                        g_rows.push_back(Row{ RowKind::GyroSensitivity, GameInput::A });
+                        g_rows.push_back(Row{ RowKind::GyroSensitivityX, GameInput::A });
+                        g_rows.push_back(Row{ RowKind::GyroSensitivityY, GameInput::A });
                         g_rows.push_back(Row{ RowKind::GyroAxes, GameInput::A });
                     }
                 }
@@ -247,7 +257,8 @@ namespace oot::ui::controls {
             case RowKind::Deadzone: return "Stick deadzone";
             case RowKind::GyroAim:  return "Gyro aiming";
             case RowKind::GyroLook: return "Gyro look";
-            case RowKind::GyroSensitivity: return "Gyro sensitivity";
+            case RowKind::GyroSensitivityX:
+            case RowKind::GyroSensitivityY: return gyro_sensitivity_label(r.kind);
             case RowKind::GyroAxes: return "Gyro axes";
             case RowKind::Rumble:   return "Rumble";
             case RowKind::Reset:    return "Reset to defaults";
@@ -276,8 +287,9 @@ namespace oot::ui::controls {
                 return own.gyro ? "on" : "off";
             case RowKind::GyroLook:
                 return own.gyro_look ? "on" : "off";
-            case RowKind::GyroSensitivity:
-                return std::to_string(own.gyro_sensitivity_percent) + "%";
+            case RowKind::GyroSensitivityX:
+            case RowKind::GyroSensitivityY:
+                return std::to_string(gyro_sensitivity(own, r.kind)) + "%";
             case RowKind::GyroAxes:
                 return GYRO_AXES[std::clamp(own.gyro_axes, 0, GYRO_AXES_COUNT - 1)];
             case RowKind::Rumble: {
@@ -425,12 +437,13 @@ namespace oot::ui::controls {
             case RowKind::GyroLook:
                 store(nullptr, [on = !own.gyro_look](Profile& p) { p.gyro_look = on; });
                 return true;
-            case RowKind::GyroSensitivity:
-                if (!step(own.gyro_sensitivity_percent, GYRO_SENSITIVITY_STEP, MIN_GYRO_SENSITIVITY_PERCENT,
+            case RowKind::GyroSensitivityX:
+            case RowKind::GyroSensitivityY:
+                if (!step(gyro_sensitivity(own, r.kind), GYRO_SENSITIVITY_STEP, MIN_GYRO_SENSITIVITY_PERCENT,
                           MAX_GYRO_SENSITIVITY_PERCENT, next)) {
                     return false;
                 }
-                store(nullptr, [next](Profile& p) { p.gyro_sensitivity_percent = next; });
+                store(nullptr, [next, which = r.kind](Profile& p) { gyro_sensitivity(p, which) = next; });
                 return true;
             case RowKind::GyroAxes:
                 if (!step(own.gyro_axes, 1, 0, GYRO_AXES_COUNT - 1, next)) {
@@ -487,16 +500,18 @@ namespace oot::ui::controls {
         return row;
     }
 
-    rows::Row gyro_sensitivity_view(int n, int percent) {
+    rows::Row gyro_sensitivity_view(int n, RowKind which, int percent) {
         rows::Row row;
         row.n = n;
-        row.label = "Gyro sensitivity";
+        row.label = gyro_sensitivity_label(which);
         row.value = std::to_string(percent) + "%";
         row.low = percent <= MIN_GYRO_SENSITIVITY_PERCENT;
         row.high = percent >= MAX_GYRO_SENSITIVITY_PERCENT;
         rows::draw_options(row, (MAX_GYRO_SENSITIVITY_PERCENT - MIN_GYRO_SENSITIVITY_PERCENT) / GYRO_SENSITIVITY_STEP + 1,
                            (percent - MIN_GYRO_SENSITIVITY_PERCENT) / GYRO_SENSITIVITY_STEP, [](int) -> const char* { return nullptr; });
-        row.note = "At 100% the aim turns as far as the controller does";
+        row.note = which == RowKind::GyroSensitivityX
+                       ? "How far the aim turns as you turn the controller left or right; at 100%, as far as the controller does"
+                       : "How far the aim tilts as you tilt the controller up or down; at 100%, as far as the controller does";
         return row;
     }
 
@@ -553,9 +568,12 @@ namespace oot::ui::controls {
                     case RowKind::GyroLook:
                         if (!top) out.push_back(gyro_look_view(i, own.gyro_look));
                         break;
-                    case RowKind::GyroSensitivity:
-                        if (!top) out.push_back(gyro_sensitivity_view(i, own.gyro_sensitivity_percent));
+                    case RowKind::GyroSensitivityX:
+                    case RowKind::GyroSensitivityY: {
+                        const RowKind which = g_rows[static_cast<size_t>(i)].kind;
+                        if (!top) out.push_back(gyro_sensitivity_view(i, which, gyro_sensitivity(own, which)));
                         break;
+                    }
                     case RowKind::GyroAxes:
                         if (!top) out.push_back(gyro_axes_view(i, own.gyro_axes));
                         break;
@@ -569,6 +587,9 @@ namespace oot::ui::controls {
                         break;
                 }
             }
+            if (!top) {
+                head_foot(out, is_pad(g_device));
+            }
             return out;
         }
     }
@@ -579,6 +600,56 @@ namespace oot::ui::controls {
 
     std::vector<rows::Row> foot_views() {
         return views(false);
+    }
+
+    void head_foot(std::vector<rows::Row>& foot, bool pad) {
+        if (!foot.empty()) {
+            foot.front().section = pad ? "Controller" : "Keyboard";
+        }
+    }
+
+    int foot_selftest() {
+        int failures = 0;
+        const auto expect = [&failures](bool ok, const char* what) {
+            if (!ok) {
+                std::fprintf(stderr, "CONTROLS_FOOT_SELFTEST_FAILED: %s\n", what);
+                ++failures;
+            }
+        };
+        const auto only_first_headed = [](const std::vector<rows::Row>& foot) {
+            for (size_t i = 1; i < foot.size(); ++i) {
+                if (!foot[i].section.empty()) {
+                    return false;
+                }
+            }
+            return true;
+        };
+
+        // The page as drawn for the keyboard, the only device a self-test has: Reset to defaults
+        // alone below the bindings, under its own heading rather than Photo mode's.
+        refresh();
+        const std::vector<rows::Row> keyboard = foot_views();
+        expect(!keyboard.empty() && keyboard.front().label == "Reset to defaults",
+               "the keyboard's rows below the bindings are not Reset to defaults");
+        expect(!keyboard.empty() && keyboard.front().section == "Keyboard",
+               "the keyboard's Reset to defaults has no Keyboard heading");
+        expect(only_first_headed(keyboard), "a keyboard row below the first has a heading");
+
+        // A pad's rows, deadzone first: one Controller heading over all of them.
+        std::vector<rows::Row> pad = { deadzone_view(1, oot::input::DEFAULT_DEADZONE_PERCENT), gyro_view(2, true),
+                                       rumble_view(3, true, true), reset_view(4) };
+        head_foot(pad, true);
+        expect(pad.front().section == "Controller", "Stick deadzone has no Controller heading");
+        expect(only_first_headed(pad), "a pad row below Stick deadzone has a heading of its own");
+
+        std::vector<rows::Row> none;
+        head_foot(none, true);
+        expect(none.empty(), "an empty list gained a row");
+
+        if (failures == 0) {
+            std::printf("CONTROLS_FOOT_SELFTEST_OK\n");
+        }
+        return failures == 0 ? 0 : 1;
     }
 
     bool begin_capture(int index, int slot) {

@@ -25,6 +25,7 @@
 #include "shared/rt64_point_light.h"
 #include "game/air_movers.h"
 #include "game/light_list.h"
+#include "game/moments.h"
 #include "main/recorder.h"
 #include "main/shots.h"
 #include "main/screenshots.h"
@@ -204,6 +205,9 @@ namespace {
     // False until setup runs, which is the safe direction: before the renderer exists the answer
     // is "do not hide anything".
     bool g_rt_supported = false;
+    // The device's own answer, whatever the API: the menu's notice tells a card that cannot trace
+    // apart from one that can but is running on an API the traced shaders are not built for.
+    bool g_rt_device_capable = false;
 
     // The lighting controls as the interface last set them (phase 57), and the picture's fixed
     // size and ratio (2026-09-24), each applied to the renderer when it exists and read at setup
@@ -533,6 +537,25 @@ namespace {
 
     // Set from the command line before the renderer exists, read once when it is created.
     bool g_present_early_requested = false;
+    // --graphics-api: Auto unless a run names one, as a test does to draw on Vulkan with a card
+    // RT64 would keep on D3D12.
+    ultramodern::renderer::GraphicsApi g_api_requested = ultramodern::renderer::GraphicsApi::Auto;
+    // reads_pictures_back(): set once the API is chosen, read from the capture threads.
+    std::atomic<bool> g_reads_back{ false };
+
+    // The traced path runs where the device traces and the API is D3D12 (the setup says why).
+    bool tracing_allowed(bool device_traces, bool on_d3d12) {
+        return device_traces && on_d3d12;
+    }
+
+    const char* graphics_api_name(RT64::UserConfiguration::GraphicsAPI api) {
+        switch (api) {
+            case RT64::UserConfiguration::GraphicsAPI::D3D12:  return "D3D12";
+            case RT64::UserConfiguration::GraphicsAPI::Vulkan: return "Vulkan";
+            case RT64::UserConfiguration::GraphicsAPI::Metal:  return "Metal";
+            default:                                            return "automatic";
+        }
+    }
 
     // One line per configuration the renderer is given, at creation and on every change, so a
     // harness can prove a setting reached the renderer rather than only the settings file.
@@ -709,7 +732,9 @@ oot::renderer::RT64Context::RT64Context(uint8_t* rdram,
                  app->enhancementConfig.presentation.mode == RT64::EnhancementConfiguration::Presentation::Mode::PresentEarly ? "present early" :
                  app->enhancementConfig.presentation.mode == RT64::EnhancementConfiguration::Presentation::Mode::SkipBuffering ? "skip buffering" : "console");
 
-    switch (cur_config.api_option) {
+    const ultramodern::renderer::GraphicsApi api =
+        g_api_requested != ultramodern::renderer::GraphicsApi::Auto ? g_api_requested : cur_config.api_option;
+    switch (api) {
         case ultramodern::renderer::GraphicsApi::D3D12:
             app->userConfig.graphicsAPI = RT64::UserConfiguration::GraphicsAPI::D3D12;
             break;
@@ -737,6 +762,17 @@ oot::renderer::RT64Context::RT64Context(uint8_t* rdram,
     setup_result = map_setup_result(app->setup(window_handle.thread_id));
 #endif
     chosen_api = map_graphics_api(app->chosenGraphicsAPI);
+    // RT64 can override the request (its device workarounds), so the log names both.
+    std::fprintf(stderr, "[gfx] graphics api = %s, asked for %s\n",
+                 graphics_api_name(app->chosenGraphicsAPI), graphics_api_name(app->userConfig.graphicsAPI));
+#ifdef __EMSCRIPTEN__
+    // A page draws on WebGPU whatever the API says (RT64's web support), and plume's WebGPU backend copies a texture
+    // into a buffer, so a page's screenshots and moments' pictures read back as on D3D12.
+    g_reads_back.store(true, std::memory_order_release);
+#else
+    g_reads_back.store(app->chosenGraphicsAPI == RT64::UserConfiguration::GraphicsAPI::D3D12,
+                       std::memory_order_release);
+#endif
 
     if (setup_result != ultramodern::renderer::SetupResult::Success) {
         // Release it rather than leaving a half-built application around. valid() then reports
@@ -763,7 +799,14 @@ oot::renderer::RT64Context::RT64Context(uint8_t* rdram,
     // The one place the capability is recorded for everything that asks, the game included. Only
     // inside the path's own guard: a build without the series cannot trace whatever the device can,
     // and the flag stays false, which is the answer the game needs.
-    g_rt_supported = app->device->getCapabilities().raytracing;
+    //
+    // AND ONLY ON D3D12. The series builds the traced shaders as DXIL alone (rt64-patches 0003),
+    // so on Vulkan the pipeline would be made from a blob the API cannot read, with no check that
+    // catches it. With the flag false the level stays 0, the queue never sets the traced pipeline
+    // up, and the Lighting page says this card cannot trace, until the shaders exist for Vulkan.
+    g_rt_device_capable = app->device->getCapabilities().raytracing;
+    g_rt_supported = tracing_allowed(g_rt_device_capable,
+                                     app->chosenGraphicsAPI == RT64::UserConfiguration::GraphicsAPI::D3D12);
 #endif
 #if defined(RT_ENABLED) && RT_ENABLED
     // Phase 53 to 57: the lighting controls the interface holds (the file the launcher loaded
@@ -832,17 +875,19 @@ bool oot::rt_state::supported() {
     return g_rt_supported;
 }
 
+bool oot::rt_state::needs_d3d12() {
+    return g_rt_device_capable && !g_rt_supported;
+}
+
 int oot::rt_state::caster_reach() {
     return g_lighting.caster_reach;
 }
 
 bool oot::rt_state::light_effects_traced() {
-    // The Experiment row's rung that puts the old picture back; the renderer reads the same number
-    // from its configuration (renderer patch 0029). The local lights pass is the one that draws
-    // these lights, and it runs at level 2 and above with the Light strength row above nothing
-    // (Raytracing.hlsl, LightsRayGen), so below that the game keeps its own.
-    constexpr int effects_untraced_rung = 37;
-    return (oot::rt_state::level() >= 2) && (g_lighting.light_strength > 0.0f) && (g_lighting.experiment != effects_untraced_rung);
+    // The local lights pass is the one that draws these lights, and it runs at level 2 and above
+    // with the Light strength row above nothing (Raytracing.hlsl, LightsRayGen), so below that the
+    // game keeps its own.
+    return (oot::rt_state::level() >= 2) && (g_lighting.light_strength > 0.0f);
 }
 
 int oot::rt_state::glow_test() {
@@ -1591,6 +1636,66 @@ bool oot::renderer::RT64Context::update_config(const ultramodern::renderer::Grap
 
     log_graphics_config(new_config);
     return true;
+}
+
+bool oot::renderer::request_graphics_api(std::string_view name) {
+    using ultramodern::renderer::GraphicsApi;
+    if (name == "d3d12") {
+        g_api_requested = GraphicsApi::D3D12;
+    }
+    else if (name == "vulkan") {
+        g_api_requested = GraphicsApi::Vulkan;
+    }
+    else if (name == "auto") {
+        g_api_requested = GraphicsApi::Auto;
+    }
+    else {
+        return false;
+    }
+    return true;
+}
+
+bool oot::renderer::reads_pictures_back() {
+    return g_reads_back.load(std::memory_order_acquire);
+}
+
+int oot::renderer::api_guard_selftest() {
+    int failures = 0;
+    const auto expect = [&failures](bool ok, const char* what) {
+        if (!ok) {
+            std::printf("  FAIL %s\n", what);
+            ++failures;
+        }
+    };
+    const auto told = [](const char* about) {
+        std::string notice;
+        return oot::moments::take_notice(notice) && notice.find(about) != std::string::npos;
+    };
+
+    expect(tracing_allowed(true, true), "a card that traces, on D3D12, traces");
+    expect(!tracing_allowed(true, false), "a card that traces, on another API, does not");
+    expect(!tracing_allowed(false, true), "a card that cannot trace does not");
+
+    // No renderer exists in a self-test, which is the state Vulkan leaves: nothing reads back.
+    expect(!reads_pictures_back(), "nothing reads the picture back before a D3D12 renderer exists");
+    const std::filesystem::path png = std::filesystem::temp_directory_path() / "oot-api-guard-selftest.png";
+    expect(!oot::recorder::snapshot(png, 320), "a snapshot is refused");
+    expect(!oot::recorder::snapshot_pending(), "and nothing is left waiting for a frame that never comes");
+
+    std::string cleared;
+    oot::moments::take_notice(cleared);
+    oot::video::toggle_record();
+    expect(!oot::video::wants_pictures(), "the video recorder does not start");
+    expect(told("Direct3D 12"), "and says why on screen");
+
+    oot::recorder::toggle(5);
+    expect(!oot::recorder::recording(), "the frame recorder does not start");
+    expect(told("Direct3D 12"), "and says why on screen");
+
+    if (failures == 0) {
+        std::printf("API_GUARD_SELFTEST_OK\n");
+    }
+    return failures;
 }
 
 void oot::renderer::request_present_early() {

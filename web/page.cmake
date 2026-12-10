@@ -109,8 +109,8 @@ configure_file("${CMAKE_SOURCE_DIR}/src/ui/build_info.h.in" "${CMAKE_BINARY_DIR}
 
 # The interface shaders as WGSL: dxc (rt64's, on the host) to SPIR-V, naga to WGSL through plume's PlumeWGSL.cmake,
 # which also moves the push constants into the uniform buffer plume's WebGPU backend gives them. WebGPU's clip space
-# is D3D's, so y stays as it is. WebGPU numbers a set's bindings in one space, so the sampler (s0) moves to binding 1,
-# which ui_render.cpp's set gives it.
+# is D3D's, so y stays as it is. ui.hlsl declares the sampler s1, binding 1 of the set ui_render.cpp makes, so no
+# binding is shifted.
 if (CMAKE_HOST_WIN32)
     set(UI_DXC "${CMAKE_SOURCE_DIR}/lib/rt64/src/contrib/dxc/bin/x64/dxc.exe")
 else()
@@ -128,7 +128,7 @@ foreach (shader IN ITEMS "ui_vs;VSMain;vs_6_0" "ui_ps;PSMain;ps_6_0" "ui_mark_ps
     list(GET shader 2 profile)
     add_custom_command(
         OUTPUT "${UI_SHADER_DIR}/${name}.wgsl.c" "${UI_SHADER_DIR}/${name}.hlsl.wgsl.h"
-        COMMAND ${UI_DXC} -spirv -fspv-target-env=vulkan1.0 -fvk-use-dx-layout -fvk-s-shift 1 0 -D WEBGPU
+        COMMAND ${UI_DXC} -spirv -fspv-target-env=vulkan1.0 -fvk-use-dx-layout -D WEBGPU
             -T ${profile} -E ${entry} -Fo "${UI_SHADER_DIR}/${name}.spv" "${UI_SHADER}"
         COMMAND ${CMAKE_COMMAND} -DNAGA=${UI_NAGA} -DINPUT=${UI_SHADER_DIR}/${name}.spv
             -DOUTPUT=${UI_SHADER_DIR}/${name}.wgsl -DVAR_NAME=${name}_wgsl -DOUTPUT_C=${UI_SHADER_DIR}/${name}.wgsl.c
@@ -166,9 +166,12 @@ add_executable(OoTRecompiled
     src/main/probe.cpp
     src/ui/ui_render.cpp
     src/ui/ui_shell.cpp
+    src/ui/splash_hold.cpp
+    src/ui/files_return.cpp
     src/ui/ui_fonts.cpp
     src/ui/ui_vectors.cpp
     src/ui/ui_gradient.cpp
+    src/ui/spirv_reflect.cpp
     src/ui/ui_survey.cpp
     src/ui/ui_moment_row.cpp
     src/ui/ui_text_row.cpp

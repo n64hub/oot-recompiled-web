@@ -69,8 +69,11 @@
 #include "game/game_state.h"
 #include "ui/ui_render.h"
 #include "ui/ui_settings.h"
+#include "ui/ui_controls.h"
 #include "ui/ui_lighting.h"
 #include "ui/ui_shell.h"
+#include "ui/splash_hold.h"
+#include "ui/files_return.h"
 
 // The two recompiled microcodes, generated into src/rsp.
 //
@@ -1306,6 +1309,13 @@ void oot::boot::run(SDL_Window* window,
             // true by construction.
             oot::renderer::request_present_early();
         }
+        else if (arg == "--graphics-api") {
+            // d3d12, vulkan or auto for this run. A test's way onto Vulkan with a card RT64
+            // would keep on D3D12, since the interface must draw on both.
+            if (i + 1 >= argc || !oot::renderer::request_graphics_api(argv[++i])) {
+                std::fprintf(stderr, "--graphics-api needs d3d12, vulkan or auto.\n");
+            }
+        }
         else if (arg == "--virtual-controller") {
             // Attach an SDL virtual joystick and drive it from a script of timed events: the
             // harness's hardware-free way through the device layer. Absent from a normal run.
@@ -1342,9 +1352,10 @@ void oot::boot::run(SDL_Window* window,
             // file full of every kind of value, garbage included, reads back clamped, round trips,
             // and a missing file is the defaults. The scratch file is written beside the
             // executable and removed. Then the stick's rest and the hold after a menu, on made up
-            // readings (main/input.h).
+            // readings (main/input.h). Then the Controls page's heading after the bindings.
             const int bindings = oot::input::selftest((oot::launch::executable_directory() / "controls.selftest.txt").string());
-            const int verdict = (bindings != 0) ? bindings : oot::input::devices::stick_selftest();
+            const int stick = (bindings != 0) ? bindings : oot::input::devices::stick_selftest();
+            const int verdict = (stick != 0) ? stick : oot::ui::controls::foot_selftest();
             if (verdict == 0) {
                 std::printf("CONTROLS_SELFTEST_OK\n");
             }
@@ -1390,6 +1401,31 @@ void oot::boot::run(SDL_Window* window,
             // each names the family the tokens use and carries the weights they ask for.
             std::exit(oot::ui::fonts::selftest((oot::launch::executable_directory() / "assets").string()));
         }
+        else if (arg == "--api-guard-selftest") {
+            // What a player on Vulkan must not reach: tracing, and captures that wait forever.
+            std::exit(oot::renderer::api_guard_selftest());
+        }
+        else if (arg == "--saves-reach-selftest") {
+            // A saves folder out of reach, and playing without saving (main/places.h).
+            std::exit(oot::places::saves_selftest());
+        }
+        else if (arg == "--saves-folder-selftest") {
+            // A saves folder of the person's choosing: the copy, the originals kept, nothing
+            // written over, all or nothing, and the choice file as hostile input (main/places.h).
+            std::exit(oot::places::saves_folder_selftest());
+        }
+        else if (arg == "--splash-hold-selftest") {
+            // The page the splash's end opens when one was asked for meanwhile (ui/splash_hold.h).
+            std::exit(oot::ui::shell::splash_hold_selftest());
+        }
+        else if (arg == "--files-return-selftest") {
+            // What coming back to Your files keeps: never an armed Uninstall (ui/files_return.h).
+            std::exit(oot::ui::shell::files_return_selftest());
+        }
+        else if (arg == "--ui-pipeline-selftest") {
+            // The interface's shaders and pipelines on D3D12 and on Vulkan, no window (ui_render.h).
+            std::exit(oot::ui::render::pipeline_selftest());
+        }
         else if (arg == "--ui-svg-selftest") {
             // Every bundled SVG drawn with lunasvg at 1x and 2x, no window and no RmlUi.
             std::exit(oot::ui::vectors::selftest((oot::launch::executable_directory() / "assets").string()));
@@ -1402,6 +1438,10 @@ void oot::boot::run(SDL_Window* window,
             // What every rows document says, from the tables alone, to the file named: the proof
             // that a change to how rows are drawn changes nothing they say (menus plan, phase 95).
             std::exit(oot::ui::shell::dump_rows(argv[++i]));
+        }
+        else if (arg == "--camera-selftest") {
+            // The Free camera holds row and the scene candidates, from the tables alone, no window.
+            std::exit(oot::ui::shell::camera_selftest());
         }
         else if (arg == "--ui-rows-json" && i + 1 < argc) {
             // Every rows page's real rows, for ui_navcheck --rows, which lays them out at every
@@ -1470,6 +1510,16 @@ void oot::boot::run(SDL_Window* window,
         g_mode_held_until_shown = true;
     }
 
+    // --play with the saves out of reach opens the launcher instead, where Play asks whether to go
+    // on without saving rather than the runtime throwing as the game starts.
+    if (g_play_now) {
+        if (const std::string problem = oot::places::saves_problem(); !problem.empty()) {
+            std::fprintf(stderr, "[launch] --play, but the saves folder cannot be reached (%s); the launcher asks instead\n",
+                         problem.c_str());
+            g_play_now = false;
+        }
+    }
+
     if (g_play_now) {
         if (!oot::launch::rom_ready()) {
             std::fprintf(stderr,
@@ -1500,6 +1550,7 @@ void oot::boot::run(SDL_Window* window,
     recomp::start(cfg);
 
     oot::probe::close();
+    oot::places::end_unsaved_session();
 
     if (g_audio_device != 0) {
         SDL_CloseAudioDevice(g_audio_device);

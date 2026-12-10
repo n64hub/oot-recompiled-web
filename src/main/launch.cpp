@@ -19,6 +19,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>
 #include <commdlg.h>
+#include <shobjidl.h>
 #endif
 #ifdef __EMSCRIPTEN__
 #include <fcntl.h>
@@ -55,10 +56,15 @@ namespace oot::launch {
         std::filesystem::path g_rom_path;
 
         struct Request {
-            enum class Kind { SelectRom, PickRom, Play, Quit, Reset, Minimize, Maximize, Rows, KeepRom, Show, MaximizeLauncher, Topmost } kind = Kind::Play;
+            enum class Kind { SelectRom, PickRom, Play, Quit, Reset, Minimize, Maximize, Rows, KeepRom, Show, MaximizeLauncher, Topmost,
+                              PickSavesFolder, MoveSaves } kind = Kind::Play;
             std::filesystem::path path;
             // Rows: how many list rows the document that is opening needs the window to hold.
             int rows = 0;
+            // Play: the person chose to play without saving (places::begin_unsaved_session).
+            bool unsaved = false;
+            // PickSavesFolder, MoveSaves: the change was asked for on the way to Play.
+            bool then_play = false;
         };
         std::deque<Request> g_requests;
         std::atomic<bool> g_started{ false };
@@ -265,6 +271,55 @@ namespace oot::launch {
             request_select_rom(path);
         }
 
+        // THE SAVES FOLDER'S PICKER (the owner, 2026-12-02, design cc2c7ac4): the operating
+        // system's own folder picker, as the setup's is, owned by our window on the main thread.
+        // Nothing changes here: what picking would do goes to the menu, whose confirm step shows
+        // it, and only that step's Use this folder carries it out (request_move_saves).
+        void pick_saves_folder_with_dialog(bool then_play) {
+#ifdef __EMSCRIPTEN__
+            // A page keeps its saves in the browser's storage (places.cpp), and a browser has no folder picker to
+            // move them out of it: this answers as the picker closed with nothing chosen.
+            (void)then_play;
+            std::fprintf(stderr, "[launch] saves folder picker: a page keeps its saves in the browser\n");
+#else
+            std::filesystem::path picked;
+            const HRESULT started = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+            IFileOpenDialog* dialog = nullptr;
+            if (SUCCEEDED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog)))) {
+                DWORD flags = 0;
+                dialog->GetOptions(&flags);
+                dialog->SetOptions(flags | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
+                dialog->SetTitle(L"Choose a folder for your saves");
+                HWND owner = nullptr;
+                SDL_SysWMinfo info{};
+                SDL_VERSION(&info.version);
+                if (g_window != nullptr && SDL_GetWindowWMInfo(g_window, &info)) {
+                    owner = info.info.win.window;
+                }
+                if (SUCCEEDED(dialog->Show(owner))) {
+                    IShellItem* item = nullptr;
+                    if (SUCCEEDED(dialog->GetResult(&item))) {
+                        PWSTR path = nullptr;
+                        if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) {
+                            picked = path;
+                            CoTaskMemFree(path);
+                        }
+                        item->Release();
+                    }
+                }
+                dialog->Release();
+            }
+            if (SUCCEEDED(started)) {
+                CoUninitialize();
+            }
+            if (picked.empty()) {
+                std::fprintf(stderr, "[launch] saves folder picker: nothing chosen\n");
+                return;
+            }
+            oot::ui::shell::post_saves_plan(picked, oot::places::plan_saves_move(picked), then_play);
+#endif
+        }
+
         SDL_HitTestResult game_hit_test(SDL_Window* window, const SDL_Point* area, void*) {
             // Fullscreen has no edges to drag or resize by (the user's note of 2026-09-19).
             if (window_covers_display(window)) {
@@ -406,7 +461,7 @@ namespace oot::launch {
                 }
 #endif
                 if (remember_it) {
-                    oot::rom::remember(recomp::get_config_path(), g_rom_path);
+                    oot::rom::remember(oot::places::data(), g_rom_path);
                 }
                 set_status(state, name, "", details);
                 std::fprintf(stderr, "[launch] rom accepted where it is: %s\n", path.string().c_str());
@@ -474,13 +529,13 @@ namespace oot::launch {
         // rather than trusted because it is a path to a file this program does not own: it can
         // have been moved, replaced or edited since, and the hash check is the only thing that
         // makes reading it safe.
-        const std::filesystem::path previous = oot::rom::remembered(recomp::get_config_path());
+        const std::filesystem::path previous = oot::rom::remembered(oot::places::data());
         if (!previous.empty()) {
             std::error_code ec;
             if (!std::filesystem::is_regular_file(previous, ec)) {
                 std::fprintf(stderr, "[launch] the ROM chosen last time is no longer there: %s\n",
                              previous.string().c_str());
-                oot::rom::forget(recomp::get_config_path());
+                oot::rom::forget(oot::places::data());
             }
             // Remembering it again would rewrite the same path; it is already written down.
             else if (take(previous, RomState::Stored, false)) {
@@ -488,7 +543,7 @@ namespace oot::launch {
             }
             else {
                 // It is there but no longer the game, so stop offering it.
-                oot::rom::forget(recomp::get_config_path());
+                oot::rom::forget(oot::places::data());
             }
         }
 
@@ -592,6 +647,25 @@ namespace oot::launch {
     void request_play() {
         std::lock_guard<std::mutex> lock(g_mutex);
         g_requests.push_back(Request{ Request::Kind::Play, std::filesystem::path() });
+    }
+
+    void request_pick_saves_folder(bool then_play) {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        Request r{ Request::Kind::PickSavesFolder, std::filesystem::path() };
+        r.then_play = then_play;
+        g_requests.push_back(r);
+    }
+
+    void request_move_saves(const std::filesystem::path& picked, bool then_play) {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        Request r{ Request::Kind::MoveSaves, picked };
+        r.then_play = then_play;
+        g_requests.push_back(r);
+    }
+
+    void request_play_without_saving() {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        g_requests.push_back(Request{ Request::Kind::Play, std::filesystem::path(), 0, true });
     }
 
     void request_quit() {
@@ -740,6 +814,38 @@ namespace oot::launch {
         height = g_display_h.load();
     }
 
+    namespace {
+
+    // Starts the game, once. The runtime makes its saves folder under the root it is given as the
+    // game starts, and throws if Windows refuses, so the root goes to it first: this run's own
+    // folder when playing without saving, otherwise the parent of the saves folder in use, which
+    // is the data folder unless the person chose another (places.h, SavesMove). It stays given
+    // for the run, since the game's thread reads it a moment after start_game returns. The ROM's
+    // remembered path is kept in the data folder by name, never through this root.
+    bool play(bool unsaved) {
+        if (g_started.load()) {
+            return false;
+        }
+        std::filesystem::path root = oot::places::saves_root();
+        if (unsaved) {
+            root = oot::places::begin_unsaved_session();
+            if (root.empty()) {
+                std::fprintf(stderr, "[launch] no folder could be made to play without saving in\n");
+                return false;
+            }
+        }
+        recomp::register_config_path(root);
+        if (!load_rom_into_runtime()) {
+            set_status(RomState::Refused, "", "the ROM could not be read");
+            return false;
+        }
+        recomp::start_game(g_game_id, "");
+        g_started.store(true);
+        return true;
+    }
+
+    } // namespace
+
     bool tick() {
         if (g_window != nullptr) {
             SDL_Rect bounds{};
@@ -770,17 +876,28 @@ namespace oot::launch {
                     break;
 
                 case Request::Kind::Play:
+                    started_now = play(r.unsaved) || started_now;
+                    break;
+
+                case Request::Kind::PickSavesFolder:
+                    if (!g_started.load()) {
+                        pick_saves_folder_with_dialog(r.then_play);
+                    }
+                    break;
+
+                case Request::Kind::MoveSaves: {
                     if (g_started.load()) {
                         break;
                     }
-                    if (!load_rom_into_runtime()) {
-                        set_status(RomState::Refused, "", "the ROM could not be read");
-                        break;
+                    std::string said;
+                    std::string note;
+                    const bool moved = oot::places::apply_saves_move(r.path, said, note);
+                    oot::ui::shell::post_saves_result(moved, said, note);
+                    if (moved && r.then_play) {
+                        started_now = play(false) || started_now;
                     }
-                    recomp::start_game(g_game_id, "");
-                    g_started.store(true);
-                    started_now = true;
                     break;
+                }
 
                 case Request::Kind::Quit:
                 case Request::Kind::Reset:
@@ -830,7 +947,7 @@ namespace oot::launch {
                         break;
                     }
                     g_rom_path = kept;
-                    oot::rom::remember(recomp::get_config_path(), kept);
+                    oot::rom::remember(oot::places::data(), kept);
                     std::fprintf(stderr, "[launch] a copy is kept here now: %s\n",
                                  kept.string().c_str());
                     break;

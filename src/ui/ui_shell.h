@@ -3,6 +3,8 @@
 #include <cstdint>
 #include <string>
 
+#include "main/places.h"
+
 namespace Rml {
     class RenderInterface;
 }
@@ -28,6 +30,9 @@ namespace oot::ui::shell {
     int dump_rows(const std::string& path);
     // Every rows page's real rows as JSON lines, for ui_navcheck --rows.
     int dump_rows_json(const std::string& path);
+    // The Free camera holds row and the scene candidates reach their settings and the patch's bits,
+    // and show where and when they should (--camera-selftest). Returns the exit code.
+    int camera_selftest();
 
     // Called by the render hook once the device side is up, on the render thread.
     void on_renderer_ready(Rml::RenderInterface* renderer);
@@ -123,6 +128,12 @@ namespace oot::ui::shell {
     void post_text_accept();
     void post_text_escape();
     void post_browse_path(const std::string& utf8);
+
+    // The saves folder (design cc2c7ac4), from the main thread. A folder the picker returned and
+    // what choosing it would do, which the menu shows in its confirm step (or says at once when
+    // the folder cannot be used or is the one in use); and how Use this folder went.
+    void post_saves_plan(const std::filesystem::path& picked, const oot::places::SavesMove& move, bool then_play);
+    void post_saves_result(bool moved, const std::string& said, const std::string& note);
 
     // True while a document is open, so the game's input can be held back. The hint is not a
     // document in this sense: it takes nothing.

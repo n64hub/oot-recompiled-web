@@ -303,10 +303,6 @@ namespace {
         { "menusoundvolume", "Menu sound volume", { "10%", "20%", "30%", "40%", "50%", "60%", "70%", "80%", "90%", "100%" }, 10 },
         // The scale of every menu (the menus plan, phase 113), shown under Menu placement.
         { "interfacesize", "Interface size",  { "Automatic", "75%", "90%", "100%", "115%", "130%", "150%" }, 7 },
-        // Temporary, on the Debugging page (ui_settings.h says why).
-        { "resizerefresh", "Refresh after a resize", { "Off", "On" },                            2 },
-        { "scalereload",   "Restyle on a size change", { "Off", "On" },                          2 },
-        { "smoothscroll",  "Smooth list scrolling", { "Off", "On" },                             2 },
         // One more box under the HUD's Comes back for, shown beside the pause menu's.
         { "hudwakemap",    "The map shown or hidden",        { "Off", "On" },                    2 },
         // The targeting arrows (ui_settings.h), under the HUD menu's Targeting divider.
@@ -322,6 +318,9 @@ namespace {
         { "alwaysontop",   "Always on top",   { "Off", "On" },                                    2 },
         // The carrots while riding, a HUD part of their own (ui_settings.h), in the HUD menu after Map.
         { "hudfadecarrots", "Carrots",        { "Fade", "Stay shown" },                           2 },
+        // Whether what Link does on his own hands the free camera's view back (ui_settings.h), on the
+        // Gameplay page under Free camera while it is on.
+        { "camerahold",    "Free camera holds", { "Until an action", "Through actions" },         2 },
     };
 
     // WHAT A CHOICE MEANS, shown under its row (the user, 2026-10-09: "it should have a description
@@ -370,6 +369,13 @@ namespace {
             "The HUD stays faded, and the hearts come back while your health is low when Hearts at low health is "
             "ticked. The HUD control ({bind:hud_toggle}) shows it, and again fades it.",
             "The HUD control ({bind:hud_toggle}) fades it and brings it back.",
+        } },
+        { "camerahold", {
+            "As the game: a climb, a ledge hang, a push or a pull, a jump, a fall or a sword's swing hands the "
+            "view back to the game's camera, and the right stick takes it again from there.",
+            "The view stays where the right stick put it while Link climbs, hangs from a ledge, pushes or pulls, "
+            "jumps, falls or swings his sword, and follows him at that angle. Z targeting, talking, aiming, first "
+            "person and a scene the game shows on its own, such as a door unlocking, still hand it back.",
         } },
         { "hudreticle", {
             "The arrows that close in and spin around what Z locks on to, enemy or not, as the game draws them.",
@@ -634,12 +640,11 @@ namespace oot::ui {
                hud_left == other.hud_left && hud_right == other.hud_right &&
                hud_top == other.hud_top && hud_bottom == other.hud_bottom &&
                menu_sounds == other.menu_sounds && menu_sound_volume == other.menu_sound_volume &&
-               interface_size == other.interface_size && resize_refresh == other.resize_refresh &&
-               scale_reload == other.scale_reload && smooth_scroll == other.smooth_scroll &&
+               interface_size == other.interface_size &&
                hud_wake_map == other.hud_wake_map && hud_reticle == other.hud_reticle &&
                hud_marker == other.hud_marker && photo_hud == other.photo_hud && photo_hud_dim == other.photo_hud_dim &&
                screenshot_size == other.screenshot_size && always_on_top == other.always_on_top &&
-               hud_fade_carrots == other.hud_fade_carrots;
+               hud_fade_carrots == other.hud_fade_carrots && free_camera_hold == other.free_camera_hold;
     }
 
     int row_count() {
@@ -785,17 +790,15 @@ namespace oot::ui {
             case 71: return s.menu_sounds;
             case 72: return s.menu_sound_volume;
             case 73: return s.interface_size;
-            case 74: return s.resize_refresh;
-            case 75: return s.scale_reload;
-            case 76: return s.smooth_scroll;
-            case 77: return s.hud_wake_map;
-            case 78: return s.hud_reticle;
-            case 79: return s.hud_marker;
-            case 80: return s.photo_hud;
-            case 81: return s.photo_hud_dim;
-            case 82: return s.screenshot_size;
-            case 83: return s.always_on_top;
-            case 84: return s.hud_fade_carrots;
+            case 74: return s.hud_wake_map;
+            case 75: return s.hud_reticle;
+            case 76: return s.hud_marker;
+            case 77: return s.photo_hud;
+            case 78: return s.photo_hud_dim;
+            case 79: return s.screenshot_size;
+            case 80: return s.always_on_top;
+            case 81: return s.hud_fade_carrots;
+            case 82: return s.free_camera_hold;
             default: return 0;
         }
     }
@@ -877,17 +880,15 @@ namespace oot::ui {
             case 71: s.menu_sounds = value; break;
             case 72: s.menu_sound_volume = value; break;
             case 73: s.interface_size = value; break;
-            case 74: s.resize_refresh = value; break;
-            case 75: s.scale_reload = value; break;
-            case 76: s.smooth_scroll = value; break;
-            case 77: s.hud_wake_map = value; break;
-            case 78: s.hud_reticle = value; break;
-            case 79: s.hud_marker = value; break;
-            case 80: s.photo_hud = value; break;
-            case 81: s.photo_hud_dim = value; break;
-            case 82: s.screenshot_size = value; break;
-            case 83: s.always_on_top = value; break;
-            case 84: s.hud_fade_carrots = value; break;
+            case 74: s.hud_wake_map = value; break;
+            case 75: s.hud_reticle = value; break;
+            case 76: s.hud_marker = value; break;
+            case 77: s.photo_hud = value; break;
+            case 78: s.photo_hud_dim = value; break;
+            case 79: s.screenshot_size = value; break;
+            case 80: s.always_on_top = value; break;
+            case 81: s.hud_fade_carrots = value; break;
+            case 82: s.free_camera_hold = value; break;
             default: break;
         }
     }
@@ -1013,7 +1014,10 @@ namespace oot::ui {
     }
 
     unsigned int free_camera_mode() {
-        const Settings& s = g_live;
+        return free_camera_bits(g_live);
+    }
+
+    unsigned int free_camera_bits(const Settings& s) {
         unsigned int bits = (s.free_camera != 0) ? 1u : 0u;
         if (s.camera_invert == 1 || s.camera_invert == 3) {
             bits |= 2u;
@@ -1043,6 +1047,10 @@ namespace oot::ui {
         }
         if (s.aim_invert_left == 2 || s.aim_invert_left == 3) {
             bits |= 256u;
+        }
+        // Bit 10: the Free camera holds row on Through actions (patches/free_camera.c, Camera_RequestMode).
+        if (s.free_camera_hold != 0) {
+            bits |= 1024u;
         }
         return bits;
     }

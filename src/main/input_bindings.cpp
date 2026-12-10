@@ -182,7 +182,8 @@ namespace oot::input {
             const Profile& q = b.profiles[i];
             if (p.guid != q.guid || p.bindings != q.bindings || p.deadzone_percent != q.deadzone_percent ||
                 p.rumble != q.rumble || p.gyro != q.gyro || p.gyro_look != q.gyro_look ||
-                p.gyro_sensitivity_percent != q.gyro_sensitivity_percent ||
+                p.gyro_sensitivity_x_percent != q.gyro_sensitivity_x_percent ||
+                p.gyro_sensitivity_y_percent != q.gyro_sensitivity_y_percent ||
                 p.gyro_axes != q.gyro_axes) {
                 return false;
             }
@@ -489,9 +490,18 @@ namespace oot::input {
                 else if (rest == "gyro_look") {
                     profile.gyro_look = keyvalue::as_int(value, profile.gyro_look ? 1 : 0) != 0;
                 }
-                else if (rest == "gyro_sensitivity") {
-                    profile.gyro_sensitivity_percent = clamp_int(keyvalue::as_int(value, profile.gyro_sensitivity_percent),
-                                                                 MIN_GYRO_SENSITIVITY_PERCENT, MAX_GYRO_SENSITIVITY_PERCENT);
+                else if (rest == "gyro_sensitivity_x" || rest == "gyro_sensitivity_y" || rest == "gyro_sensitivity") {
+                    const auto read = [&value](int current) {
+                        return clamp_int(keyvalue::as_int(value, current), MIN_GYRO_SENSITIVITY_PERCENT,
+                                         MAX_GYRO_SENSITIVITY_PERCENT);
+                    };
+                    // The one value of a file from before the split goes to both.
+                    if (rest != "gyro_sensitivity_y") {
+                        profile.gyro_sensitivity_x_percent = read(profile.gyro_sensitivity_x_percent);
+                    }
+                    if (rest != "gyro_sensitivity_x") {
+                        profile.gyro_sensitivity_y_percent = read(profile.gyro_sensitivity_y_percent);
+                    }
                 }
                 else if (rest == "gyro_axes") {
                     profile.gyro_axes = clamp_int(keyvalue::as_int(value, profile.gyro_axes), 0, GYRO_AXES_COUNT - 1);
@@ -580,7 +590,8 @@ namespace oot::input {
             file << prefix << "rumble = " << (profile.rumble ? 1 : 0) << "\n";
             file << prefix << "gyro = " << (profile.gyro ? 1 : 0) << "\n";
             file << prefix << "gyro_look = " << (profile.gyro_look ? 1 : 0) << "\n";
-            file << prefix << "gyro_sensitivity = " << profile.gyro_sensitivity_percent << "\n";
+            file << prefix << "gyro_sensitivity_x = " << profile.gyro_sensitivity_x_percent << "\n";
+            file << prefix << "gyro_sensitivity_y = " << profile.gyro_sensitivity_y_percent << "\n";
             file << prefix << "gyro_axes = " << profile.gyro_axes << "\n";
             write_bindings(file, prefix, profile.bindings);
         }
@@ -694,7 +705,8 @@ namespace oot::input {
                  << "profile.0300abcd.rumble = 7\n"              // any non-zero is on
                  << "profile.0300abcd.gyro = 1\n"
                  << "profile.0300abcd.gyro_look = 2\n"           // any non-zero is on
-                 << "profile.0300abcd.gyro_sensitivity = 5000\n" // clamped to 400
+                 << "profile.0300abcd.gyro_sensitivity = 5000\n" // before the split: both, clamped to 400
+                 << "profile.0300abcd.gyro_sensitivity_y = 10\n" // up and down alone, clamped to 25
                  << "profile.0300abcd.gyro_axes = 9\n"           // clamped to 3
                  << "profile.0300abcd.stick_up.0 = jaxis-:1\n"
                  << "profile.0300abcd.stick_up.1 = axis-:-5\n";  // negative index: none
@@ -733,7 +745,8 @@ namespace oot::input {
         if (!p.gyro) return fail("gyro not read");
         if (!p.gyro_look) return fail("gyro look not read");
         if (Profile{}.gyro_look) return fail("gyro look is on before it is asked for");
-        if (p.gyro_sensitivity_percent != MAX_GYRO_SENSITIVITY_PERCENT) return fail("gyro sensitivity not clamped");
+        if (p.gyro_sensitivity_x_percent != MAX_GYRO_SENSITIVITY_PERCENT) return fail("a file's one gyro sensitivity did not reach left and right");
+        if (p.gyro_sensitivity_y_percent != MIN_GYRO_SENSITIVITY_PERCENT) return fail("gyro sensitivity up and down not read on its own, or not clamped");
         if (p.gyro_axes != GYRO_AXES_COUNT - 1) return fail("gyro axes not clamped");
         if (Profile{}.gyro) return fail("gyro aiming is on before it is asked for");
         if (pb(GameInput::StickUp, 0).kind != FieldKind::JoystickAxisNegative || pb(GameInput::StickUp, 0).index != 1) return fail("joystick axis not read");

@@ -4,18 +4,17 @@
 #
 # The user, 2026-10-07, two frames of a Hyrule Field cliff at noon with the pack on: the rock is
 # drawn well above the line where the Shadows view says the surface ends, and that line is jagged.
-# Patch 0024 makes the traced alpha test read the replacement at the coordinate the raster reads;
-# the Experiment row's 34 puts the old raw coordinate back. This takes the ordinary picture and the
-# Shadows view at Experiment Off and at 34, from the same frozen frame of the same arrival, so the
-# edge can be compared in place rather than argued about.
+# Patch 0024 makes the traced alpha test read the replacement at the coordinate the raster reads.
+# This takes the ordinary picture and the Shadows view from the same frozen frame of the same
+# arrival, so the edge can be compared in place rather than argued about. (It also took the Shadows
+# view on the Experiment row's rung 34, the old raw coordinate, until that row was removed on
+# 2026-12-03.)
 #
 # THE ARRIVAL IS abshots.ps1's, for the same reasons: the entrance is given twice (a launch warp
 # lapses in the intro and the queued copy is taken after the dwell), the game's random numbers are
 # seeded, the clock is set to noon on arrival, and the game freezes itself a fixed number of updates
 # after arriving (the update stops, the draw runs on), so every capture is the same frame.
-# `--rt-debug shadow` is the Shadows view. EXPERIMENT HAS NO FLAG and is reset at every launch on
-# purpose (ui_lighting.cpp: a session must not open on a leftover rung), so for 34 the Debugging
-# menu is driven by keyboard over the frozen frame, and a capture of the menu proves the row moved.
+# `--rt-debug shadow` is the Shadows view.
 #
 # Runs the INSTALLED copy (the pack's path is short there; see texturepack.ps1) with autosave, save
 # on quit and resume on start off, and puts the settings and lighting files back exactly as they
@@ -54,7 +53,7 @@ $lightingFile = Join-Path $data 'lighting.txt'
 $savedLighting = if (Test-Path $lightingFile) { @(Get-Content $lightingFile) } else { $null }
 
 function Take {
-    param([string]$name, [string[]]$extra, [int]$experiment)
+    param([string]$name, [string[]]$extra)
     $err = Join-Path $out "$Tag-$name.stderr.txt"
     $std = Join-Path $out "$Tag-$name.stdout.txt"
     $launch = @('--play', '--warp', "$Entrance,$Entrance", '--dwell', '100', '--seed', '1',
@@ -73,28 +72,6 @@ function Take {
         }
         if (-not $frozen) { Write-Output "$name : never froze, capture not taken"; return }
         Start-Sleep -Seconds 1
-        if ($experiment -gt 0) {
-            # In play the settings list ends Debugging then Quit, so two Ups from the top; Enter
-            # asks the warning question and Enter again answers Yes (debug-menu.ps1 does the same;
-            # the first run of this script skipped it, its Downs went to the question and its first
-            # Right answered it, so the rest stepped nothing); Experiment is the sixth row (Warps,
-            # Time of day, Frame recorder, Recording length, Inspect one pass, Experiment); Right
-            # steps it, one press per rung from Off.
-            Press 'F1' 6 1500
-            Press 'DUP' 5 400
-            Press 'DUP' 5 400
-            Press 'START' 6 1200
-            Press 'START' 6 1200
-            for ($d = 0; $d -lt 5; $d++) { Press 'DDOWN' 5 300 }
-            for ($r = 0; $r -lt $experiment; $r++) { Press 'DRIGHT' 4 120 }
-            Start-Sleep -Milliseconds 600
-            Shot (Join-Path $out "$Tag-$name-menu.png")
-            # Escape goes back from Debugging to Settings, and Escape closes Settings. The capture
-            # after shows whether the menu really went.
-            Press 'ESC' 6 800
-            Press 'ESC' 6 800
-            Start-Sleep -Seconds 2
-        }
         Shot (Join-Path $out "$Tag-$name.png")
     }
     finally {
@@ -115,14 +92,13 @@ try {
     foreach ($k in $forced.Keys) { $lines += "$k = $($forced[$k])" }
     Set-Content -Path $settingsFile -Value $lines -Encoding ASCII
 
-    Take 'picture' @() 0
+    Take 'picture' @()
     if (-not $PictureOnly) {
-        Take 'shadows-fixed' @('--rt-debug', 'shadow') 0
-        Take 'shadows-old' @('--rt-debug', 'shadow') 34
+        Take 'shadows' @('--rt-debug', 'shadow')
     }
 }
 finally {
     if ($null -ne $savedSettings) { Set-Content -Path $settingsFile -Value $savedSettings -Encoding ASCII }
     if ($null -ne $savedLighting) { Set-Content -Path $lightingFile -Value $savedLighting -Encoding ASCII }
 }
-Write-Output "=== $Tag : captures under $out ($Tag-picture, $Tag-shadows-fixed, $Tag-shadows-old, and the menu) ==="
+Write-Output "=== $Tag : captures under $out ($Tag-picture, $Tag-shadows) ==="

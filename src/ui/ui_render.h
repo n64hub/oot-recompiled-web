@@ -17,6 +17,11 @@ namespace oot::ui::render {
     // hooks when it creates its device.
     void install_hooks();
 
+    // The interface's shaders and pipelines checked with no window: each Vulkan build's entry
+    // point and bindings against the set layout, then the pipelines built on a D3D12 and a Vulkan
+    // device where the machine has one. The number of failures; 0 prints UI_PIPELINE_SELFTEST_OK.
+    int pipeline_selftest();
+
     // True once the device side is up and a document could actually appear on screen.
     bool ready();
 

@@ -69,19 +69,20 @@ namespace oot::input::gyro {
         struct Settings {
             bool on = false;
             bool look = false;   // C up's looking turned too
-            int sensitivity_percent = DEFAULT_GYRO_SENSITIVITY_PERCENT;
+            int sensitivity_x_percent = DEFAULT_GYRO_SENSITIVITY_PERCENT;   // turning left and right
+            int sensitivity_y_percent = DEFAULT_GYRO_SENSITIVITY_PERCENT;   // tilting up and down
             int axes = 0;
         };
 
-        // The summed turn as the aim takes it: player space yaw left and pitch up, scaled, turned
-        // the way the axes row says. Pitch up tilts the aim up, which is a smaller tilt.
+        // The summed turn as the aim takes it: player space yaw left and pitch up, each scaled by its
+        // own sensitivity, turned the way the axes row says. Pitch up tilts the aim up, which is a
+        // smaller tilt.
         Aim convert(double yaw_degrees, double pitch_degrees, const Settings& s) {
             if (!s.on) {
                 return {};
             }
-            const double scale = UNITS_PER_DEGREE * s.sensitivity_percent / 100.0;
-            double yaw = yaw_degrees * scale;
-            double pitch = -pitch_degrees * scale;
+            double yaw = yaw_degrees * UNITS_PER_DEGREE * s.sensitivity_x_percent / 100.0;
+            double pitch = -pitch_degrees * UNITS_PER_DEGREE * s.sensitivity_y_percent / 100.0;
             if (s.axes & 1) yaw = -yaw;
             if (s.axes & 2) pitch = -pitch;
             return { int32_t(std::lround(std::clamp(yaw, -32767.0, 32767.0))),
@@ -108,7 +109,8 @@ namespace oot::input::gyro {
                 if (p.guid == guid) {
                     s.on = p.gyro;
                     s.look = p.gyro_look;
-                    s.sensitivity_percent = p.gyro_sensitivity_percent;
+                    s.sensitivity_x_percent = p.gyro_sensitivity_x_percent;
+                    s.sensitivity_y_percent = p.gyro_sensitivity_y_percent;
                     s.axes = p.gyro_axes;
                 }
             }
@@ -246,12 +248,20 @@ namespace oot::input::gyro {
             Settings s;
             expect(convert(10.0, 10.0, s).yaw == 0 && convert(10.0, 10.0, s).pitch == 0, "gyro aiming moved the aim while off");
             s.on = true;
-            s.sensitivity_percent = 100;
+            s.sensitivity_x_percent = 100;
+            s.sensitivity_y_percent = 100;
             const Aim one = convert(10.0, 10.0, s);
             expect(std::abs(one.yaw - 1820) <= 1 && std::abs(one.pitch + 1820) <= 1,
                    "10 degrees at 100% was not 1820 units, left as plus and up as minus");
-            s.sensitivity_percent = 200;
-            expect(std::abs(convert(10.0, 0.0, s).yaw - 3641) <= 1, "200% did not double the turn");
+            s.sensitivity_x_percent = 200;
+            const Aim split = convert(10.0, 10.0, s);
+            expect(std::abs(split.yaw - 3641) <= 1, "200% left and right did not double the turn");
+            expect(std::abs(split.pitch + 1820) <= 1, "the left and right sensitivity changed up and down");
+            s.sensitivity_x_percent = 100;
+            s.sensitivity_y_percent = 300;
+            const Aim tilted = convert(10.0, 10.0, s);
+            expect(std::abs(tilted.pitch + 5461) <= 1, "300% up and down did not triple the tilt");
+            expect(std::abs(tilted.yaw - 1820) <= 1, "the up and down sensitivity changed left and right");
             s.axes = 1;
             expect(convert(10.0, 10.0, s).yaw < 0 && convert(10.0, 10.0, s).pitch < 0, "inverting left and right touched up and down");
             s.axes = 2;
@@ -265,7 +275,6 @@ namespace oot::input::gyro {
         {
             Settings s;
             s.on = true;
-            s.sensitivity_percent = 100;
             expect(convert(10.0, 0.0, for_use(s, true)).yaw == 0, "looking turned with Gyro look off");
             expect(convert(10.0, 0.0, for_use(s, false)).yaw != 0, "aiming did not turn with Gyro look off");
             s.look = true;

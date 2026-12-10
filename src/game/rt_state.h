@@ -22,6 +22,10 @@ namespace oot::rt_state {
     // rather than leaving it to the log.
     bool supported();
 
+    // True when the device can trace but the graphics API in use is not D3D12, the only API the
+    // traced shaders are built for; supported() is false then, and the menu says why.
+    bool needs_d3d12();
+
     // The Shadow casters row of the lighting menu: how much of the world behind and beside the
     // camera the game keeps in the traced scene (0 its own culling, 1 near, 2 far, 3
     // everything). Read once a frame from the game thread (patches/culling.c).

@@ -86,6 +86,68 @@ namespace oot::places {
     std::filesystem::path saves();
     // The saved moments (phase 75): one file per slot and its thumbnail, under saves\.
     std::filesystem::path moments();
+
+    // A SAVES FOLDER OUT OF REACH (the owner, 2026-11-30: their saves\ is a link to a drive that
+    // was not connected, and Play closed the program, because the runtime creates the folder and
+    // throws when Windows refuses). Why the folder cannot be used, in a sentence, or nothing when
+    // it can. reach_problem is the same for any folder.
+    std::string saves_problem();
+    std::string reach_problem(const std::filesystem::path& folder);
+
+    // PLAYING WITHOUT SAVING, when the person chooses it (the owner, 2026-11-30: "gracefully allow
+    // it to still be ran without the saves if the users chooses"): saves() and moments() move into
+    // a folder of this run's own under the system's temporary folder, and the returned root is
+    // what the runtime is given, so nothing reaches for the missing one. Ended, and the folder
+    // removed, when the run ends. Empty when the folder could not be made.
+    std::filesystem::path begin_unsaved_session();
+    bool unsaved_session();
+    void end_unsaved_session();
+
+    // The two above, no window (--saves-reach-selftest).
+    int saves_selftest();
+
+    // A SAVES FOLDER OF THE PERSON'S CHOOSING (the owner, 2026-12-02, design cc2c7ac4: Change on
+    // Your files' Saves row, and Choose another folder when Play finds the saves out of reach).
+    // Remembered as one line in saves-folder.txt in the data folder; no line, or one that is not
+    // an absolute path to a folder named saves, means the data folder's own saves\.
+    //
+    // THE RULE, the owner's words of the same day: copy them, keep the originals, and "never
+    // overwrite other saves once they become available again". So a change copies the saves and
+    // moments only into a folder that holds no files, never replaces a file, and leaves the old
+    // folder exactly as it was; a folder that already holds files is used as it is; and nothing
+    // is ever copied back into a folder that was left, out of reach or not.
+    //
+    // The runtime always writes into a folder named saves under the root it is given, so a picked
+    // folder named saves is used as it is and any other gets a saves folder made inside it.
+    std::filesystem::path saves_target(const std::filesystem::path& picked);
+    // What the runtime is given at Play: the saves folder's parent.
+    std::filesystem::path saves_root();
+
+    struct SavesMove {
+        std::filesystem::path from;        // the saves folder now
+        std::filesystem::path to;          // the one the picked folder makes
+        std::string from_problem;          // why `from` cannot be reached, or empty
+        std::string to_problem;            // why `to` cannot be used, or empty
+        bool from_has_files = false;
+        bool to_has_files = false;
+        bool same = false;                 // `to` is the folder already in use
+        bool made_inside = false;          // `to` is a new saves folder inside the picked one
+        bool copies() const { return to_problem.empty() && !same && from_has_files && !to_has_files; }
+    };
+
+    // What picking a folder would do, changing nothing on disk but the current saves folder's
+    // existence (reach_problem makes it, as Play would). A folder inside one this program takes
+    // away (its own folder, updates\) is refused in `to_problem`.
+    SavesMove plan_saves_move(const std::filesystem::path& picked);
+
+    // Carries a pick out, planned again first since the folders may have changed while the
+    // question was up. The copy is all or nothing: on any failure the copies already made are
+    // removed and the choice is left as it was. `said` and `note` are the two lines to show.
+    bool apply_saves_move(const std::filesystem::path& picked, std::string& said, std::string& note);
+
+    // The above against folders of its own under the temporary folder, no window
+    // (--saves-folder-selftest).
+    int saves_folder_selftest();
     std::filesystem::path mods();
     // Where a downloaded, verified setup file waits for the next start (the user's ask of
     // 2026-09-23). Under the DATA folder rather than %TEMP%, because it has to survive until the

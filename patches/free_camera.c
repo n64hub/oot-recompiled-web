@@ -8,7 +8,9 @@
 // behind Link as he walks) standing aside, until the camera changes mode or setting (a Z target,
 // a talk, a climb, a door), or the ocarina comes out; then the game's camera has it back, and
 // the next touch of the stick starts from wherever the camera is then. The Camera axes row
-// inverts either axis or both.
+// inverts either axis or both. With the Free camera holds row on Through actions, what Link
+// does on his own (a climb, a ledge hang, a push, a jump) keeps the view where the stick put it
+// (Camera_RequestMode, below).
 //
 // THE EXCLUSION. This is a patch of Camera_Normal1 alone, the update the game runs for the
 // normal, still, jump and free fall modes of every walking camera setting (Normal0 and 1, the
@@ -55,8 +57,11 @@
 // just normal free camera"). Bits 5 and 6: the Camera distance row, 0 Near (the game's own), 1
 // Original, 2 Far. Bits 7 and 8: the same two again for the LEFT stick while aiming, which is the
 // game's own aim and has its own row ("some like left and some like right"). Bit 9: the Camera
-// drift row is OFF, so the distance is held instead of easing out as he runs.
+// drift row is OFF, so the distance is held instead of easing out as he runs. Bit 10: the Free
+// camera holds row (Gameplay, under Free camera) is Through actions; off, the game's own way, by default.
+// src/ui/ui_settings.cpp, free_camera_mode, sets every one of them.
 DECLARE_FUNC(u32, recomp_free_camera_mode, void);
+#define FREE_CAMERA_THROUGH_ACTIONS 0x400u
 // The right stick, raw from the pad and past its deadzone: axis 0 is right positive, axis 1 is
 // up positive, each as a 12 bit fraction (-4096 to 4096).
 DECLARE_FUNC(s32, recomp_free_camera_stick, s32 axis);
@@ -402,6 +407,70 @@ RECOMP_PATCH f32 Camera_ClampDist(Camera* camera, f32 dist, f32 minDist, f32 max
     return Camera_LERPCeilF(distTarget, camera->dist, 1.0f / camera->rUpdateRateInv, 0.2f);
 }
 
+// THROUGH ACTIONS (the owner, 2026-12-03: "when the user has used free camera movement, actions like
+// climbing, grabbing to push, etc pull that camera back to the games default rather than allowing it
+// to stay as it is. i want a toggle for this to disable that so the free camera position stays").
+//
+// Link asks the main camera for a mode every frame (Player_UpdateCamAndSeqModes), and a new one
+// reloads the camera, which is what hands the view back to the game. The walking camera's own two
+// modes run this patch's Camera_Normal1: standing, and the still it takes for a sword's swing.
+static s32 free_camera_walking_mode(s16 mode) {
+    return (mode == CAM_MODE_NORMAL) || (mode == CAM_MODE_STILL);
+}
+
+// The modes Link asks for by what he does on his own, which each run a camera of their own in the
+// walking settings (z_camera_data.inc.c): a jump and a fall (Jump1), a climb up a ladder, a vine or
+// onto a ledge (Jump2), a ledge hang (Unique1), a push or a pull (Parallel1), a spin attack's charge
+// (Battle4), and the still of a sword's swing. Never the ones a person asks for: a Z target, a talk,
+// first person and the aims, the hookshot's flight, the boomerang followed; those still hand the
+// view back, as Z does on purpose (it recenters).
+static s32 free_camera_action_mode(s16 mode) {
+    switch (mode) {
+        case CAM_MODE_STILL:
+        case CAM_MODE_JUMP:
+        case CAM_MODE_FREE_FALL:
+        case CAM_MODE_WALL_CLIMB:
+        case CAM_MODE_LEDGE_HANG:
+        case CAM_MODE_PUSH_PULL:
+        case CAM_MODE_CHARGE:
+            return 1;
+        default:
+            return 0;
+    }
+}
+
+// Whether the stick held the view on this camera at its last update, which ran on the frame before
+// this one or earlier in this one (Link asks before the cameras update).
+static s32 free_camera_holding(Camera* camera) {
+    u32 frames;
+
+    if (!sFreeActive || (camera == NULL) || (camera->camId != CAM_ID_MAIN) || (camera->play == NULL)) {
+        return 0;
+    }
+    frames = camera->play->state.frames;
+    return (frames == sFreeLastFrame) || (frames == sFreeLastFrame + 1);
+}
+
+// A SCENE HAS THE VIEW and this camera updates behind it (free_camera_take): the stick lets go, and
+// when the scene began on a held view, the eye is turned once behind Link, where the game's own camera
+// rests, unseen until the scene hands the view back. Chosen by the owner on 2026-12-03 ("the fix for the
+// returning to behind link would become the default for that as that is more intended") over leaving
+// the stick's angle and facing the way the scene's last shot faced, each tried as a Debugging row.
+static void free_camera_scene(Camera* camera, VecGeo* eyeAdjustment) {
+    if (free_camera_holding(camera)) {
+        eyeAdjustment->yaw = camera->playerPosRot.rot.y - 0x7FFF;
+    }
+    sFreeActive = 0;
+}
+
+// Through actions, the walking camera's two modes giving way to each other while the stick holds the
+// view is not a change that hands it back: a hold begun during a sword's swing carries on after it.
+static s32 free_camera_kept_change(Camera* camera, u32 mode) {
+    return ((mode & FREE_CAMERA_THROUGH_ACTIONS) != 0) && (camera->mode != sFreeLastMode) &&
+           (camera->setting == sFreeLastSetting) && (camera->play->state.frames == sFreeLastFrame + 1) &&
+           free_camera_walking_mode(camera->mode) && free_camera_walking_mode(sFreeLastMode);
+}
+
 // Whether the stick has the eye this frame and, if so, the yaw and pitch it puts it at. Called
 // by Camera_Normal1 once it has the game's own yaw and pitch (atEyeNext, the eye's present
 // direction from the point it looks at) and is about to step them.
@@ -421,8 +490,30 @@ static s32 free_camera_take(Camera* camera, VecGeo* atEyeNextGeo, VecGeo* eyeAdj
         return 0;
     }
 
+    // A SCENE TAKES THE VIEW (the owner, 2026-12-03: "when doing something like pressing a switch,
+    // the game's camera may show ... a door unlocking or a chest dropping ... but if the user had
+    // used free camera move, it reverts back to the users camera position rather than staying on
+    // in-game camera position ... i'd want the in game camera to stay until the user goes free aim
+    // again").
+    //
+    // WHY THE VIEW CAME BACK TO THE STICK'S PLACE. A scene the game shows on its own
+    // (z_onepointdemo.c) takes the view with a camera of its own and leaves this one updating behind
+    // it, its status CAM_STAT_UNK3 rather than active: this function runs every frame and the eye is
+    // put straight on the place it is aimed at. The stick kept that place, the frames ran on without
+    // a gap, and when the scene ended (Camera_Finish) the view came back to it, and the reload that
+    // followed took it up as the game's own.
+    //
+    // So while a scene has the view the stick lets go, and the eye is left behind Link for the scene
+    // to hand back to (free_camera_scene).
+    if (camera->status != CAM_STAT_ACTIVE) {
+        free_camera_scene(camera, eyeAdjustment);
+        return 0;
+    }
+
     // A change of mode or setting (a Z target begun or ended, a talk, a climb, a door) hands
-    // the camera back to the game; the next touch starts from wherever it is then.
+    // the camera back to the game; the next touch starts from wherever it is then. Through
+    // actions, the walking camera's two modes giving way to each other is not such a change
+    // (free_camera_kept_change).
     //
     // THE FRAMES THIS FUNCTION DID NOT RUN COUNT AS A CHANGE TOO. While Z is held with nothing
     // to target the game runs its parallel camera instead of this one, which puts the eye
@@ -432,8 +523,9 @@ static s32 free_camera_take(Camera* camera, VecGeo* atEyeNextGeo, VecGeo* eyeAdj
     // switches back. z should remain faced forward and used as a centering"). A gap in the
     // frame count, or the game's own parameter reload on re-entry, drops the held pair, so Z
     // recenters and the camera stays behind Link until the stick is touched again.
-    if ((camera->mode != sFreeLastMode) || (camera->setting != sFreeLastSetting) ||
-        (camera->play->state.frames != sFreeLastFrame + 1) || RELOAD_PARAMS(camera)) {
+    if (((camera->mode != sFreeLastMode) || (camera->setting != sFreeLastSetting) ||
+         (camera->play->state.frames != sFreeLastFrame + 1) || RELOAD_PARAMS(camera)) &&
+        !free_camera_kept_change(camera, mode)) {
         sFreeActive = 0;
     }
     sFreeLastMode = camera->mode;
@@ -607,6 +699,21 @@ static s32 free_camera_take(Camera* camera, VecGeo* atEyeNextGeo, VecGeo* eyeAdj
     eyeAdjustment->yaw = sFreeYaw;
     eyeAdjustment->pitch = framePitch;
     return 1;
+}
+
+s32 Camera_RequestModeImpl(Camera* camera, s16 requestedMode, u8 forceModeChange);
+
+// @recomp THROUGH ACTIONS: while the stick holds the view, a mode Link asks for by what he does is
+// answered with the walking camera's own, so the camera neither reloads nor runs the action's camera
+// and the view stays where the stick put it, following him as he climbs, hangs or pushes. Any other
+// request, and every request with the row on Until an action, is the game's own call. Nothing in the
+// game reads the main camera's mode but the camera itself.
+RECOMP_PATCH s32 Camera_RequestMode(Camera* camera, s16 mode) {
+    if (((recomp_free_camera_mode() & FREE_CAMERA_THROUGH_ACTIONS) != 0) && free_camera_holding(camera) &&
+        free_camera_walking_mode(camera->mode) && free_camera_action_mode(mode)) {
+        mode = CAM_MODE_NORMAL;
+    }
+    return Camera_RequestModeImpl(camera, mode, false);
 }
 
 // THE HORSE (the user, 2026-09-24: "we need same free camera on horse"). The horse's camera

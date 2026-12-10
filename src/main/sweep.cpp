@@ -83,9 +83,8 @@ namespace oot::sweep {
             return false;
         }
 
-        // Every option of every row, in the menu's order. The Inspect views and the Experiment
-        // variants are rows like the rest and are walked too: the views show one pass at a time
-        // and the variants each undo one piece of the math, which is what the person is hunting.
+        // Every option of every row, in the menu's order. The Inspect views are a row like the
+        // rest and are walked too: each shows one pass at a time, which is what the person is hunting.
         g_original = oot::ui::lighting::current();
         g_steps.clear();
         for (int row = 0; row < oot::ui::lighting::row_count(); ++row) {

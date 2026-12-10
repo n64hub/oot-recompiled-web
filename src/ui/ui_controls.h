@@ -14,7 +14,7 @@
 // which is swapped whole, and the file, which one writer holds at a time.
 namespace oot::ui::controls {
 
-    enum class RowKind { Device, Binding, Deadzone, GyroAim, GyroLook, GyroSensitivity, GyroAxes, Rumble, Reset };
+    enum class RowKind { Device, Binding, Deadzone, GyroAim, GyroLook, GyroSensitivityX, GyroSensitivityY, GyroAxes, Rumble, Reset };
 
     struct Row {
         RowKind kind = RowKind::Binding;
@@ -102,14 +102,23 @@ namespace oot::ui::controls {
     std::vector<rows::Row> top_views();
     std::vector<rows::Row> foot_views();
 
+    // THE HEADING AFTER THE BINDINGS (the owner, 2026-12-03: "stick deadzone, gyro settings and rumble
+    // all fall under photo mode because no separation was build"): the first row below them gets a
+    // divider naming what they belong to, Controller on a pad and Keyboard on the keyboard, so none
+    // reads as part of the Photo mode section above. Used by foot_views and the rows dump.
+    void head_foot(std::vector<rows::Row>& foot, bool pad);
+    // The heading's check, run by --controls-selftest: 0 when it is right on both kinds of device.
+    int foot_selftest();
+
     // The same rows from given values, for the rows dump the layout check reads.
     rows::Row device_view(int n, const std::string& name, int device, int count);
     rows::Row deadzone_view(int n, int percent);
     // GYRO AIMING (main/gyro.h), for a pad with a gyroscope: on or off, and while on Gyro look (C up's
-    // looking turned too), its sensitivity and its axes.
+    // looking turned too), its sensitivity left and right and up and down (the kind says which), and
+    // its axes.
     rows::Row gyro_view(int n, bool on);
     rows::Row gyro_look_view(int n, bool on);
-    rows::Row gyro_sensitivity_view(int n, int percent);
+    rows::Row gyro_sensitivity_view(int n, RowKind which, int percent);
     rows::Row gyro_axes_view(int n, int axes);
     rows::Row rumble_view(int n, bool on, bool motor);
     rows::Row reset_view(int n);

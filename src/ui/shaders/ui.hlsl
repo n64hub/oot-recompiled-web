@@ -29,8 +29,11 @@ struct UiConstants {
 
 [[vk::push_constant]] ConstantBuffer<UiConstants> gConstants : register(b0);
 
+// Built for D3D12 and for Vulkan from this one file. Vulkan numbers every binding in a set from
+// one sequence, where D3D12 gives t and s registers their own, so the sampler takes s1: under
+// Vulkan t0 and s0 would both be binding 0 of set 0 and the set could not be made.
 Texture2D<float4> gTexture : register(t0);
-SamplerState gSampler : register(s0);
+SamplerState gSampler : register(s1);
 
 struct VSInput {
     float2 position : POSITION;

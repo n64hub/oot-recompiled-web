@@ -21,6 +21,8 @@
 #                  user and the working records (added 2026-11-20, open since 2026-11-03)
 #   .developer-studio/  the app's records for this project: my Feedback notes word for word,
 #                  the conflict decisions and the plan's phase kinds (added 2026-11-20)
+#   .change/       the change plans (a form change planned to files): my request word for word,
+#                  the decisions and the phases, internal planning like .scaffold (added 2026-11-30)
 #
 # THE HISTORY IS FRESH, ONE COMMIT, and that is the point rather than a shortcut: the records are
 # in every commit of this repository's history, so publishing that history would publish them
@@ -40,7 +42,7 @@ $ErrorActionPreference = "Continue"
 $root = Split-Path -Parent $PSScriptRoot
 $out = Join-Path $env:TEMP "oot-recompiled-public"
 
-$EXCLUDE = @(".tasks.md", ".worklog.md", "CLAUDE.md", "PLAN.md", ".scaffold", ".cleanup", ".developer-studio")
+$EXCLUDE = @(".tasks.md", ".worklog.md", "CLAUDE.md", "PLAN.md", ".scaffold", ".cleanup", ".developer-studio", ".change")
 
 Write-Output "=== building the public copy ==="
 

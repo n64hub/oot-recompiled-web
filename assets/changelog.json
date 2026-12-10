@@ -1,5 +1,39 @@
 [
   {
+    "version": "0.6.4",
+    "date": "2026-12-03",
+    "title": "A saves folder of your choosing and Free camera holds",
+    "summary": "You can now choose the folder your saves are kept in, and keep the free camera's view while Link climbs, jumps and swings. Gyro sensitivity is set separately for turning and tilting, and the Debugging menu no longer has the lighting tools or the rows that tested fixes.",
+    "sections": {
+      "added": [
+        "Added Change to the Saves row of Your files, which opens the folder picker. Before anything changes, a confirm step shows your saves folder now and the new one, and Use this folder copies your saves and moments into the new folder when it holds no files. A folder that already holds files is used as it is, a copy never replaces a save, and the old folder is left exactly as it was. A picked folder not named saves gets a saves folder made inside it, and a folder inside the program's own folder or its updates folder is refused, since Uninstall removes both. When Play cannot reach the saves folder, its question now offers Choose another folder beside Play without saving.",
+        "Added Free camera holds to the Gameplay page, under Free camera while it is on. Until an action, the default, keeps the game's own way: a climb, a ledge hang, a push or a pull, a jump, a fall or a sword's swing hands the view back to the game's camera. Through actions keeps the view where the right stick put it through all of those, following Link at that angle. Z targeting, talking, aiming, first person and a scene the game shows on its own still hand the view back."
+      ],
+      "changed": [
+        "Changed the free camera to come back behind Link when a scene the game shows on its own ends, such as a door unlocking after a switch. It used to come back at the angle the right stick had left it.",
+        "Changed Gyro sensitivity into two rows on the Controls page, Gyro sensitivity, left and right and Gyro sensitivity, up and down, each 25% to 400%, so turning and tilting are set on their own. A sensitivity you had set before applies to both.",
+        "Changed the Controls page to give its rows below the bindings a heading: Controller over Stick deadzone, the gyro rows and Rumble on a controller, and Keyboard over Reset to defaults on the keyboard."
+      ],
+      "removed": [
+        "Removed Experiment and the window light rows (Aim which window, Aim from, Aim up or down, Aim left or right, and Move along x, y and z) from the Debugging menu.",
+        "Removed Light through stone, Glow test, Refresh after a resize, Restyle on a size change and Smooth list scrolling from the Debugging menu. Each now always works the way its default did."
+      ]
+    }
+  },
+  {
+    "version": "0.6.3",
+    "date": "2026-11-30",
+    "title": "Vulkan cards, Uninstall and a saves folder out of reach",
+    "summary": "Fixes for players whose graphics card runs the game on Vulkan and saw only a black window, for Uninstall from Windows' installed apps, and for Play with the saves folder on a drive that is not connected.",
+    "sections": {
+      "fixed": [
+        "Fixed a black launcher, with no way to reach the game, on graphics cards that run the game on Vulkan rather than Direct3D 12, such as AMD Radeon RX 9000 cards and some RX 7000 cards. The launcher and every menu now draw on Vulkan too. Traced lighting, screenshots and video recording still need Direct3D 12: on Vulkan the game draws its own lighting and shadows and the Lighting page says why, and Screenshot, Record video and the frame recorder say they need Direct3D 12. A moment is still kept, without its picture.",
+        "Fixed Uninstall in Windows' Installed apps opening the launcher a few seconds after the Your files page appeared, which took the Uninstall button away. The page now stays once the opening animation ends.",
+        "Fixed Play closing the program when the saves folder could not be reached, such as on a drive that was not connected. Play now names the folder and the reason and offers Play without saving, which starts the game with this run's saves and moments kept aside and deletes them when you quit. Your saves folder is not changed."
+      ]
+    }
+  },
+  {
     "version": "0.6.2",
     "date": "2026-11-22",
     "title": "Gyro aiming, Fire while aiming and Reset",

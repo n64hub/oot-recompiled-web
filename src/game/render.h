@@ -10,8 +10,8 @@
 #pragma once
 
 #include <filesystem>
-
 #include <memory>
+#include <string_view>
 
 #include "ultramodern/renderer_context.hpp"
 
@@ -68,6 +68,22 @@ namespace oot {
         // boot.cpp). The context reads the request once, when it is created.
         void request_present_early();
 
+        // Ask for a graphics API before the context exists (--graphics-api d3d12, vulkan or
+        // auto); false for any other name. RT64 may still override it for a card it has a
+        // workaround for, and the log names what it chose.
+        bool request_graphics_api(std::string_view name);
+
+        // Whether the picture can be copied back from the card (screenshots, moment thumbnails,
+        // the recorders): only on D3D12 at this plume pin, whose Vulkan and Metal backends copy a
+        // texture into a texture but not into a buffer. False until the renderer exists.
+        bool reads_pictures_back();
+
+        // The guards an API other than D3D12 needs, checked with no renderer (the state such an
+        // API leaves): no tracing off D3D12, and no snapshot, video or frame recording without a
+        // readback, each refused rather than left waiting, the last two saying why on screen.
+        // The number of failures; 0 prints API_GUARD_SELFTEST_OK.
+        int api_guard_selftest();
+
         // Phase 53: the ray tracing level and the debug view the harness asked for on the command
         // line (--rt-level, --rt-debug), before the context exists. Applied once, after setup,
         // when the build carries the path and the device supports it; otherwise traced and
@@ -106,8 +122,9 @@ namespace oot {
             float distance_fade = 0.0f;
             float history_blend = 0.12f;
             int filter_steps = 2;
-            // The Experiment row: 0 off, else a numbered variant of a disputed sum in the shaders,
-            // for the person to cycle in play and name the one that looks right (2026-09-24).
+            // A numbered variant of a disputed sum in the shaders (2026-09-24), cycled from the
+            // Debugging page's Experiment row until the owner removed it on 2026-12-03; always 0,
+            // the shipping math, since.
             int experiment = 0;
             // The Darkness row (2026-09-24): how much of the game's own ambient is taken away
             // where no traced light (the sun under a sky, a local light) reaches; 0 off.
@@ -136,9 +153,10 @@ namespace oot {
             // The dust size rows (renderer patch 0038): the median mote's radius, world units.
             float indoor_dust_size = 0.3f;
             float outdoor_dust_size = 0.3f;
-            // The windows' aim from the Debugging menu (renderer patch 0044): which window (0 every
-            // one), whether from the old beam's direction, degrees steeper and turned, and a move of
-            // its light in world units. The defaults change nothing.
+            // The windows' aim (renderer patch 0044): which window (0 every one), whether from the
+            // old beam's direction, degrees steeper and turned, and a move of its light in world
+            // units. Tuned from Debugging rows until the Temple of Time's window was built in (patch
+            // 0045); those rows went on 2026-12-03, and these defaults, which change nothing, stay.
             int window_aim = 0;
             int window_aim_from = 0;
             float window_tilt = 0.0f;
@@ -146,14 +164,12 @@ namespace oot {
             float window_move_x = 0.0f;
             float window_move_y = 0.0f;
             float window_move_z = 0.0f;
-            // Candidates on the Debugging menu (2026-10-08, renderer patches 0049 and 0050; the
-            // user: "adds some debugging options to cycle through so I can test a bunch of
-            // different options to see which one fixes it without regressions"). Light through
-            // stone: 0 a local light stops at the first surface and so does its glow in the air,
-            // 1 the same with the glow unshadowed, 2 the 48 unit clearance as in 0.4.0. Glow test:
-            // 0 a light's glow is hidden by its center and Navi's core per pixel, 1 glows by their
-            // center and nothing per pixel, 2 every glow per pixel as in 0.4.0, 3 nothing, as 0.3.9.
-            int light_stone = 1;   // the user's pick, 2026-10-08: stops at stone, the glow in the air passes
+            // How a local light meets stone (renderer patches 0049 and 0050), at the user's pick of
+            // 2026-10-08 ("'stops, glow passes' and 'By center' fixes them without rgressing navi"),
+            // tried as Debugging rows and fixed since 2026-12-03. Light through stone 1: a local
+            // light stops at the first surface, its glow in the air unshadowed. Glow test 0: a
+            // light's glow is hidden by its center, Navi's core per pixel.
+            int light_stone = 1;
             int glow_test = 0;
             // The windows' shafts (renderer patch 0051): the air's brightness per world unit of
             // beam (0 off) and the fade's length as a share of each window's fall (renderer patch

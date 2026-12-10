@@ -135,6 +135,11 @@ namespace oot::screenshots {
                 std::fprintf(stderr, "[screenshot] ignored: a sweep or another capture is under way\n");
                 return;
             }
+            if (!oot::renderer::reads_pictures_back()) {
+                std::fprintf(stderr, "[screenshot] ignored: the graphics API in use cannot read the picture back\n");
+                oot::moments::notice("Screenshots need Direct3D 12 for now");
+                return;
+            }
             const bool comparison = oot::ui::comparison_shots_enabled();
             if (!make_names(comparison)) {
                 return;

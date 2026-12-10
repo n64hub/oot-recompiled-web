@@ -24,6 +24,8 @@ body
 	--color-slate: #10171a;
 	--color-slate-raised: #172126;
 	--color-plate-on: #1b2b22;
+	/* An outlined lime button while lit: opaque, so its label keeps its contrast on any ground. */
+	--color-alt-lit: #1f2c1e;
 	--color-line: #2b3a40;
 	--color-line-soft: #1d292e;
 	--color-ink: #e8f0ee;
@@ -373,6 +375,22 @@ body
 	--divider-tracking: 1dp;
 	--badge-drop: 3dp;
 	--files-label-width: 160dp;
+	/* The saves folder's question and confirm step (design cc2c7ac4): a path on a line of its own,
+	 * the Now and New tags' column, the arrow between the two folders and how far it reaches into
+	 * each, a folder's box, the icon in a wide button, and the Open and Change pair in a row. */
+	--size-path: 12.5dp;
+	--ft-tag-width: 64dp;
+	--ft-tag-gap: 14dp;
+	--ft-arrow: 28dp;
+	--ft-arrow-icon: 16dp;
+	--ft-arrow-reach: -6dp;
+	--ft-gap: 16dp;
+	--ft-box-pad-y: 10dp;
+	--act-icon: 20dp;
+	--act-icon-gap: 10dp;
+	--row-btn-height: 34dp;
+	/* Above the box that follows it, for the arrow laid across the line between two folders. */
+	--z-over: 1;
 	--gold-peak: #fcf5e3;
 	--gold-deep: #967600;
 	--mark-w: 18dp;

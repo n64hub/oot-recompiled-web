@@ -7,7 +7,7 @@
 
 cmake_minimum_required(VERSION 3.20)
 
-project(OoTRecompiled VERSION 0.6.2 LANGUAGES C CXX)
+project(OoTRecompiled VERSION 0.6.4 LANGUAGES C CXX)
 
 # With Emscripten (emcmake cmake), the game builds as a page for a browser instead: web/page.cmake, BUILDING.md.
 if (EMSCRIPTEN)
@@ -228,39 +228,55 @@ configure_file(
     "${CMAKE_BINARY_DIR}/generated/build_info.h"
     @ONLY)
 
-# The interface's one shader, compiled to DXIL and embedded. RT64 has CMake helpers for this, but
-# they resolve paths against RT64's own PROJECT_SOURCE_DIR, so they cannot see a shader in our
-# tree. Ours does the same job without reaching into a vendored library's internals.
+# The interface's one shader file, compiled to DXIL for D3D12 and to SPIR-V for Vulkan, and
+# embedded. RT64 has CMake helpers for this, but they resolve paths against RT64's own
+# PROJECT_SOURCE_DIR, so they cannot see a shader in our tree. Ours does the same job without
+# reaching into a vendored library's internals.
+#
+# BOTH FORMATS, ALWAYS. RT64 moves some cards to Vulkan on its own (an RX 9000 whenever the API is
+# left on Automatic), and an interface built for D3D12 alone then draws nothing: every release to
+# 0.6.2 showed those players a black launcher. The SPIR-V options are RT64's own DXC_SPV_OPTS, plus
+# -fvk-invert-y on a vertex stage as RT64's DXC_VS_OPTS has it, since plume leaves the Vulkan
+# viewport unflipped.
 set(UI_SHADER    "${CMAKE_SOURCE_DIR}/src/ui/shaders/ui.hlsl")
 set(UI_DXC       "${CMAKE_SOURCE_DIR}/lib/rt64/src/contrib/dxc/bin/x64/dxc.exe")
 set(UI_SHADER_DIR "${CMAKE_BINARY_DIR}/generated")
 file(MAKE_DIRECTORY "${UI_SHADER_DIR}")
+set(UI_SHADER_HEADERS "")
 
-add_custom_command(
-    OUTPUT "${UI_SHADER_DIR}/ui_vs.hlsl.dxil.h"
-    COMMAND "${UI_DXC}" -T vs_6_0 -E VSMain -Fo "${UI_SHADER_DIR}/ui_vs.dxil" "${UI_SHADER}"
-    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/embed_binary.py"
-            "${UI_SHADER_DIR}/ui_vs.dxil" ui_vs_dxil "${UI_SHADER_DIR}/ui_vs.hlsl.dxil.h"
-    DEPENDS "${UI_SHADER}" "${CMAKE_SOURCE_DIR}/tools/embed_binary.py"
-    COMMENT "Compiling the interface vertex shader")
+# One entry point of ui.hlsl, as <NAME>.hlsl.dxil.h (symbol <NAME>_dxil) and <NAME>.hlsl.spirv.h
+# (symbol <NAME>_spirv).
+function(ui_shader NAME PROFILE ENTRY)
+    set(spirv_options -spirv -fspv-target-env=vulkan1.0 -fvk-use-dx-layout)
+    if(PROFILE MATCHES "^vs_")
+        list(APPEND spirv_options -fvk-invert-y)
+    endif()
+    foreach(format dxil spirv)
+        set(blob "${UI_SHADER_DIR}/${NAME}.${format}")
+        set(header "${UI_SHADER_DIR}/${NAME}.hlsl.${format}.h")
+        set(options "")
+        if(format STREQUAL "spirv")
+            set(options ${spirv_options})
+        endif()
+        add_custom_command(
+            OUTPUT "${header}"
+            COMMAND "${UI_DXC}" ${options} -T ${PROFILE} -E ${ENTRY} -Fo "${blob}" "${UI_SHADER}"
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/embed_binary.py"
+                    "${blob}" ${NAME}_${format} "${header}"
+            DEPENDS "${UI_SHADER}" "${CMAKE_SOURCE_DIR}/tools/embed_binary.py"
+            COMMENT "Compiling the interface shader ${ENTRY} to ${format}")
+        list(APPEND UI_SHADER_HEADERS "${header}")
+    endforeach()
+    set(UI_SHADER_HEADERS "${UI_SHADER_HEADERS}" PARENT_SCOPE)
+endfunction()
 
-add_custom_command(
-    OUTPUT "${UI_SHADER_DIR}/ui_ps.hlsl.dxil.h"
-    COMMAND "${UI_DXC}" -T ps_6_0 -E PSMain -Fo "${UI_SHADER_DIR}/ui_ps.dxil" "${UI_SHADER}"
-    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/embed_binary.py"
-            "${UI_SHADER_DIR}/ui_ps.dxil" ui_ps_dxil "${UI_SHADER_DIR}/ui_ps.hlsl.dxil.h"
-    DEPENDS "${UI_SHADER}" "${CMAKE_SOURCE_DIR}/tools/embed_binary.py"
-    COMMENT "Compiling the interface pixel shader")
-
-# The mark's pixel shader (phase 50), a third entry point in the same file: the three stacked
-# triangles and the gleam that crosses them, drawn by RmlUi's shader decorator.
-add_custom_command(
-    OUTPUT "${UI_SHADER_DIR}/ui_mark_ps.hlsl.dxil.h"
-    COMMAND "${UI_DXC}" -T ps_6_0 -E PSMark -Fo "${UI_SHADER_DIR}/ui_mark_ps.dxil" "${UI_SHADER}"
-    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/embed_binary.py"
-            "${UI_SHADER_DIR}/ui_mark_ps.dxil" ui_mark_ps_dxil "${UI_SHADER_DIR}/ui_mark_ps.hlsl.dxil.h"
-    DEPENDS "${UI_SHADER}" "${CMAKE_SOURCE_DIR}/tools/embed_binary.py"
-    COMMENT "Compiling the mark's pixel shader")
+ui_shader(ui_vs vs_6_0 VSMain)
+ui_shader(ui_ps ps_6_0 PSMain)
+# The mark (phase 50): the three stacked triangles and the gleam that crosses them, drawn by
+# RmlUi's shader decorator.
+ui_shader(ui_mark_ps ps_6_0 PSMark)
+# The gradient decorators (the menus plan, phase 87).
+ui_shader(ui_gradient_ps ps_6_0 PSGradient)
 
 # The tokens as a C++ header (the menus plan, phase 89): the same values the stylesheets use, for
 # the installer's GDI drawing and the input layer's repeat timing, regenerated whenever a token
@@ -270,15 +286,6 @@ add_custom_command(
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/tokens_header.py" "${UI_SHADER_DIR}/ui_tokens.h"
     DEPENDS "${CMAKE_SOURCE_DIR}/assets/ui/tokens.rcss" "${CMAKE_SOURCE_DIR}/tools/tokens_header.py"
     COMMENT "Writing the interface tokens header")
-
-# The gradient decorators' pixel shader (the menus plan, phase 87), a fourth entry point.
-add_custom_command(
-    OUTPUT "${UI_SHADER_DIR}/ui_gradient_ps.hlsl.dxil.h"
-    COMMAND "${UI_DXC}" -T ps_6_0 -E PSGradient -Fo "${UI_SHADER_DIR}/ui_gradient_ps.dxil" "${UI_SHADER}"
-    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/embed_binary.py"
-            "${UI_SHADER_DIR}/ui_gradient_ps.dxil" ui_gradient_ps_dxil "${UI_SHADER_DIR}/ui_gradient_ps.hlsl.dxil.h"
-    DEPENDS "${UI_SHADER}" "${CMAKE_SOURCE_DIR}/tools/embed_binary.py"
-    COMMENT "Compiling the gradient pixel shader")
 
 # The patch binary, embedded so the runtime can copy a patch's own data (its constants and
 # initialized statics) into the emulated memory at start. The patch CODE is linked natively and
@@ -306,9 +313,12 @@ add_executable(OoTRecompiled
     src/main/probe.cpp
     src/ui/ui_render.cpp
     src/ui/ui_shell.cpp
+    src/ui/splash_hold.cpp
+    src/ui/files_return.cpp
     src/ui/ui_fonts.cpp
     src/ui/ui_vectors.cpp
     src/ui/ui_gradient.cpp
+    src/ui/spirv_reflect.cpp
     src/ui/ui_survey.cpp
     src/ui/ui_moment_row.cpp
     src/ui/ui_text_row.cpp
@@ -352,10 +362,7 @@ add_executable(OoTRecompiled
     src/game/moments.cpp
     src/game/warp_places.cpp
     src/ui/ui_system.cpp
-    "${UI_SHADER_DIR}/ui_vs.hlsl.dxil.h"
-    "${UI_SHADER_DIR}/ui_ps.hlsl.dxil.h"
-    "${UI_SHADER_DIR}/ui_mark_ps.hlsl.dxil.h"
-    "${UI_SHADER_DIR}/ui_gradient_ps.hlsl.dxil.h"
+    ${UI_SHADER_HEADERS}
     "${UI_SHADER_DIR}/ui_tokens.h"
     src/game/rt64_render_context.cpp
     src/game/texture_packs.cpp
@@ -694,6 +701,56 @@ add_custom_command(TARGET OoTRecompiled POST_BUILD
 # it): the file's grammar and clamps, the stick at rest, a menu's held press, and the fire trigger.
 add_custom_command(TARGET OoTRecompiled POST_BUILD
     COMMAND "$<TARGET_FILE:OoTRecompiled>" --controls-selftest
+    VERBATIM)
+
+# THE INTERFACE DRAWS ON D3D12 AND ON VULKAN (a player's black launcher, 2026-11-30: RT64 moved
+# their RX 9070 XT to Vulkan and the interface carried D3D12 shaders only): each Vulkan shader's
+# entry point and bindings checked against the set layout, then the pipelines built on a real
+# device of each API, with no window.
+add_custom_command(TARGET OoTRecompiled POST_BUILD
+    COMMAND "$<TARGET_FILE:OoTRecompiled>" --ui-pipeline-selftest
+    VERBATIM)
+
+# WHAT A PLAYER ON VULKAN MUST NOT REACH (2026-11-30, the same player's card): the traced lighting,
+# whose shaders are built for D3D12 alone, and the captures, which read the picture back in a way
+# only plume's D3D12 backend does; each refused rather than left waiting, and said on screen.
+add_custom_command(TARGET OoTRecompiled POST_BUILD
+    COMMAND "$<TARGET_FILE:OoTRecompiled>" --api-guard-selftest
+    VERBATIM)
+
+# A PAGE ASKED FOR DURING THE SPLASH IS THE ONE IT OPENS (the owner, 2026-11-30: Windows' Uninstall
+# showed its page on the splash, then the launcher replaced it): the hold's answers, no window.
+add_custom_command(TARGET OoTRecompiled POST_BUILD
+    COMMAND "$<TARGET_FILE:OoTRecompiled>" --splash-hold-selftest
+    VERBATIM)
+
+# AN ARMED UNINSTALL NEVER WAITS ON A RETURN (found 2026-12-03, reviewing the saves folder's merge:
+# the close question answered No brought Your files back with "Yes, uninstall" lit): the arm always
+# goes, and only the saves folder's confirm step keeps the focus on Change.
+add_custom_command(TARGET OoTRecompiled POST_BUILD
+    COMMAND "$<TARGET_FILE:OoTRecompiled>" --files-return-selftest
+    VERBATIM)
+
+# A SAVES FOLDER OUT OF REACH IS SAID, NOT THROWN (the owner, 2026-11-30: Play closed the program
+# with their saves drive disconnected): a folder in reach, a file in its place, a drive that is not
+# there, and the play-without-saving folder made, used and removed.
+add_custom_command(TARGET OoTRecompiled POST_BUILD
+    COMMAND "$<TARGET_FILE:OoTRecompiled>" --saves-reach-selftest
+    VERBATIM)
+
+# A SAVES FOLDER OF THE PERSON'S CHOOSING (the owner, 2026-12-02: copy them, keep the originals, and
+# never write over other saves): copied only into a folder that holds no files, the originals left,
+# a folder with saves used as it is, nothing copied back, all or nothing when a file cannot be read,
+# and the remembered choice read as hostile input.
+add_custom_command(TARGET OoTRecompiled POST_BUILD
+    COMMAND "$<TARGET_FILE:OoTRecompiled>" --saves-folder-selftest
+    VERBATIM)
+
+# THE FREE CAMERA THROUGH ACTIONS AND A SCENE (the owner, 2026-12-03): the Free camera holds row and the
+# Debugging page's scene candidates reach their settings and the patch's bits, the row shows only while
+# the free camera is on, and After a scene only while Scene lets go is on.
+add_custom_command(TARGET OoTRecompiled POST_BUILD
+    COMMAND "$<TARGET_FILE:OoTRecompiled>" --camera-selftest
     VERBATIM)
 
 # THE ROWS NEVER OVERLAP (the user, 2026-11-20: "it also must work and never overlap in every game

@@ -21,6 +21,8 @@
 #include <vector>
 
 #include "main/places.h"
+#include "game/moments.h"
+#include "game/render.h"
 #include "game/rt_state.h"
 #include "ui/ui_lighting.h"
 #include "ui/ui_settings.h"
@@ -434,6 +436,11 @@ namespace oot::recorder {
             say("still finishing the last recording");
             return;
         }
+        if (!oot::renderer::reads_pictures_back()) {
+            say("not started: the graphics API in use cannot read the picture back");
+            oot::moments::notice("The frame recorder needs Direct3D 12 for now");
+            return;
+        }
 
         const std::tm now = local_now();
         char day[16];
@@ -536,6 +543,11 @@ namespace oot::recorder {
 
     bool snapshot(const std::filesystem::path& png, int width, Shot what, bool raw) {
         if (g_snapshot_pending.load(std::memory_order_acquire) || g_snapshot_writing.load(std::memory_order_acquire)) {
+            return false;
+        }
+        // Refused, never left pending, where the picture cannot be copied back: a pending one would
+        // wait for a frame that never comes. A moment is then kept without its thumbnail.
+        if (!oot::renderer::reads_pictures_back()) {
             return false;
         }
         {

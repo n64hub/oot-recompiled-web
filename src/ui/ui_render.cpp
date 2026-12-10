@@ -24,6 +24,14 @@
 #include "contrib/plume/plume_render_interface.h"
 #include "contrib/plume/plume_render_interface_builders.h"
 
+#ifndef __EMSCRIPTEN__
+namespace plume {
+    // plume's factories, which its headers leave undeclared (its own example declares them so).
+    std::unique_ptr<RenderInterface> CreateD3D12Interface();
+    std::unique_ptr<RenderInterface> CreateVulkanInterface();
+}
+#endif
+
 #include <RmlUi/Core.h>
 
 #ifdef __EMSCRIPTEN__
@@ -32,19 +40,21 @@
 #include "ui_ps.hlsl.wgsl.h"
 #include "ui_mark_ps.hlsl.wgsl.h"
 #include "ui_gradient_ps.hlsl.wgsl.h"
-#define UI_SHADER_FORMAT RenderShaderFormat::WGSL
-#define UI_SHADER(name) name##_wgsl, name##_wgsl_size
 #else
 #include "ui_vs.hlsl.dxil.h"
 #include "ui_ps.hlsl.dxil.h"
 #include "ui_mark_ps.hlsl.dxil.h"
 #include "ui_gradient_ps.hlsl.dxil.h"
-#define UI_SHADER_FORMAT RenderShaderFormat::DXIL
-#define UI_SHADER(name) name##_dxil, name##_dxil_size
+#include "ui_vs.hlsl.spirv.h"
+#include "ui_ps.hlsl.spirv.h"
+#include "ui_mark_ps.hlsl.spirv.h"
+#include "ui_gradient_ps.hlsl.spirv.h"
 #endif
 #include "ui/ui_gradient.h"
+#include "ui/spirv_reflect.h"
 
 #include <chrono>
+#include <utility>
 
 using namespace plume;
 
@@ -1351,59 +1361,87 @@ namespace {
     // The hooks
     // ------------------------------------------------------------------------------------------
 
-    void hook_init(RenderInterface* rhi, RenderDevice* device) {
-        g_device = device;
-        if (g_device == nullptr) {
-            say("no device, so the interface will stay dark");
-            return;
-        }
+    struct ShaderBlob {
+        const uint8_t* data;
+        std::size_t size;
+    };
 
-        {
-            const RenderDeviceDescription& description = g_device->getDescription();
-            g_device_name = description.name;
-            g_video_memory = description.dedicatedVideoMemory;
-            std::fprintf(stderr, "[ui] device %s, %llu MB\n", g_device_name.c_str(),
-                         static_cast<unsigned long long>(g_video_memory / (1024ull * 1024ull)));
-        }
+    struct ShaderBuild {
+        ShaderBlob vs, ps, mark_ps, gradient_ps;
+    };
 
+    // The set's two bindings, as ui.hlsl declares them (t0 and s1).
+    constexpr uint32_t TEXTURE_BINDING = 0;
+    constexpr uint32_t SAMPLER_BINDING = 1;
+
+    // The interface's shaders in the device's own format. RT64 chooses the API, not us: it moves
+    // an RX 9000 on Automatic to Vulkan, so the interface has to draw on either.
+    const ShaderBuild* shader_build(RenderShaderFormat format) {
+#ifdef __EMSCRIPTEN__
+        // A page draws on WebGPU alone, in WGSL (web/page.cmake makes it from ui.hlsl).
+        const auto wgsl_blob = [](const char* text, std::size_t size) {
+            return ShaderBlob{ reinterpret_cast<const uint8_t*>(text), size };
+        };
+        static const ShaderBuild wgsl = {
+            wgsl_blob(ui_vs_wgsl, ui_vs_wgsl_size), wgsl_blob(ui_ps_wgsl, ui_ps_wgsl_size),
+            wgsl_blob(ui_mark_ps_wgsl, ui_mark_ps_wgsl_size), wgsl_blob(ui_gradient_ps_wgsl, ui_gradient_ps_wgsl_size)};
+        return format == RenderShaderFormat::WGSL ? &wgsl : nullptr;
+#else
+        static const ShaderBuild dxil = {
+            {ui_vs_dxil, ui_vs_dxil_size}, {ui_ps_dxil, ui_ps_dxil_size},
+            {ui_mark_ps_dxil, ui_mark_ps_dxil_size}, {ui_gradient_ps_dxil, ui_gradient_ps_dxil_size}};
+        static const ShaderBuild spirv = {
+            {ui_vs_spirv, ui_vs_spirv_size}, {ui_ps_spirv, ui_ps_spirv_size},
+            {ui_mark_ps_spirv, ui_mark_ps_spirv_size}, {ui_gradient_ps_spirv, ui_gradient_ps_spirv_size}};
+        switch (format) {
+            case RenderShaderFormat::DXIL:  return &dxil;
+            case RenderShaderFormat::SPIRV: return &spirv;
+            default:                        return nullptr;
+        }
+#endif
+    }
+
+    // The shaders, the set layout and the three pipelines on g_device: false, having said why,
+    // when the interface cannot draw. Shared by hook_init and the pipeline self-test.
+    bool build_pipelines(RenderInterface* rhi) {
         const RenderShaderFormat format = rhi->getCapabilities().shaderFormat;
-        if (format != UI_SHADER_FORMAT) {
-            say("this build only carries one format of shaders, so the interface will stay dark");
-            return;
+        const ShaderBuild* build = shader_build(format);
+        if (build == nullptr) {
+            say("this build carries no shaders in the device's format, so the interface will stay dark");
+            return false;
         }
+        std::fprintf(stderr, "[ui] shaders %s\n", format == RenderShaderFormat::DXIL ? "DXIL" :
+                     format == RenderShaderFormat::WGSL ? "WGSL" : "SPIR-V");
 
-        auto vs = g_device->createShader(UI_SHADER(ui_vs), "VSMain", format);
-        auto ps = g_device->createShader(UI_SHADER(ui_ps), "PSMain", format);
+        const auto load = [format](const ShaderBlob& blob, const char* entry) {
+            return g_device->createShader(blob.data, blob.size, entry, format);
+        };
+        auto vs = load(build->vs, "VSMain");
+        auto ps = load(build->ps, "PSMain");
         if (vs == nullptr || ps == nullptr) {
             say("the interface shaders would not load");
-            return;
+            return false;
         }
         // The mark's pixel shader. Its absence costs the mark, not the interface.
-        auto mark_ps = g_device->createShader(UI_SHADER(ui_mark_ps), "PSMark", format);
+        auto mark_ps = load(build->mark_ps, "PSMark");
         // The gradients' pixel shader. Its absence costs the gradient decorators, not the interface.
-        auto gradient_ps = g_device->createShader(UI_SHADER(ui_gradient_ps), "PSGradient", format);
+        auto gradient_ps = load(build->gradient_ps, "PSGradient");
         if (mark_ps == nullptr) {
             say("the mark's shader would not load, so the mark will not be drawn");
         }
 
         g_sampler = g_device->createSampler(RenderSamplerDesc());
 
-        // Binding IS the shader register here: plume sets BaseShaderRegister from it. Texture
-        // and sampler both take 0 because D3D12 gives t and s their own register spaces, and the
-        // shader declares t0 and s0.
+        // Binding IS the shader register here: plume sets BaseShaderRegister from it under D3D12
+        // and the binding number under Vulkan. The sampler takes 1, not 0, because Vulkan numbers
+        // a set's bindings from one sequence; the shader declares t0 and s1 to match.
         //
         // The INDEX passed to setTexture and setSampler is a different number: it is the position
         // in the set treated as one contiguous array, so texture is 0 and sampler is 1 whatever
         // their bindings are. Confusing the two is how a sampler ends up bound to nothing.
         g_set_builder.begin();
-        g_set_builder.addTexture(0);
-#ifdef __EMSCRIPTEN__
-        // WebGPU numbers a set's bindings in one space, so the sampler is binding 1 there (the WGSL is compiled with
-        // dxc's -fvk-s-shift 1 0, web/page.cmake).
-        g_set_builder.addSampler(1);
-#else
-        g_set_builder.addSampler(0);
-#endif
+        g_set_builder.addTexture(TEXTURE_BINDING);
+        g_set_builder.addSampler(SAMPLER_BINDING);
         g_set_builder.end();
 
         // The transform for the vertex stage and the mark's time for the pixel stage, one range.
@@ -1419,7 +1457,7 @@ namespace {
         g_layout = g_device->createPipelineLayout(layout_desc);
         if (g_layout == nullptr) {
             say("the interface pipeline layout was refused");
-            return;
+            return false;
         }
 
         const RenderInputSlot slot(0, sizeof(Rml::Vertex));
@@ -1464,7 +1502,7 @@ namespace {
         g_pipeline = g_device->createGraphicsPipeline(desc);
         if (g_pipeline == nullptr) {
             say("the interface pipeline was refused");
-            return;
+            return false;
         }
 
         // The mark's pipeline differs in its pixel shader only.
@@ -1481,6 +1519,35 @@ namespace {
             if (g_gradient_pipeline == nullptr) {
                 say("the gradient pipeline was refused, so gradient decorators will not be drawn");
             }
+        }
+        return true;
+    }
+
+    void release_pipelines() {
+        g_gradient_pipeline.reset();
+        g_mark_pipeline.reset();
+        g_pipeline.reset();
+        g_layout.reset();
+        g_sampler.reset();
+    }
+
+    void hook_init(RenderInterface* rhi, RenderDevice* device) {
+        g_device = device;
+        if (g_device == nullptr) {
+            say("no device, so the interface will stay dark");
+            return;
+        }
+
+        {
+            const RenderDeviceDescription& description = g_device->getDescription();
+            g_device_name = description.name;
+            g_video_memory = description.dedicatedVideoMemory;
+            std::fprintf(stderr, "[ui] device %s, %llu MB\n", g_device_name.c_str(),
+                         static_cast<unsigned long long>(g_video_memory / (1024ull * 1024ull)));
+        }
+
+        if (!build_pipelines(rhi)) {
+            return;
         }
 
         g_white = g_device->createTexture(
@@ -1673,6 +1740,82 @@ namespace oot::ui::render {
 #ifndef __EMSCRIPTEN__
         // The video recorder's picture (rt64-patches/0053): a page has no recorder, and its RT64 no such hook.
         RT64::SetRenderHookPicture(video_picture_size, video_picture);
+#endif
+    }
+
+    int pipeline_selftest() {
+#ifdef __EMSCRIPTEN__
+        // The desktop build's check of its SPIR-V and of D3D12 and Vulkan devices: a page has neither, and its WGSL
+        // pipelines are built on the page's one device as the menu opens.
+        return 0;
+#else
+        int failures = 0;
+        const auto fail = [&failures](const std::string& why) {
+            std::printf("  FAIL %s\n", why.c_str());
+            ++failures;
+        };
+
+        // Each Vulkan build names its entry point and binds only the set's two bindings, once each.
+        const std::pair<const char*, ShaderBlob> modules[] = {
+            {"VSMain", {ui_vs_spirv, ui_vs_spirv_size}},
+            {"PSMain", {ui_ps_spirv, ui_ps_spirv_size}},
+            {"PSMark", {ui_mark_ps_spirv, ui_mark_ps_spirv_size}},
+            {"PSGradient", {ui_gradient_ps_spirv, ui_gradient_ps_spirv_size}},
+        };
+        for (const auto& [entry, blob] : modules) {
+            spirv::Module module;
+            if (!spirv::read(blob.data, blob.size, module)) {
+                fail(std::string(entry) + ": not a SPIR-V module");
+                continue;
+            }
+            if (module.entry_points != std::vector<std::string>{entry}) {
+                fail(std::string(entry) + ": its entry point is not named " + entry);
+            }
+            std::vector<uint32_t> seen;
+            for (const spirv::Binding& b : module.bindings) {
+                const bool known = b.set == 0 && (b.binding == TEXTURE_BINDING || b.binding == SAMPLER_BINDING);
+                if (!known || std::find(seen.begin(), seen.end(), b.binding) != seen.end()) {
+                    fail(std::string(entry) + ": binds set " + std::to_string(b.set) + " binding " +
+                         std::to_string(b.binding) + ", which the set does not offer once");
+                }
+                seen.push_back(b.binding);
+            }
+        }
+
+        // The pipelines built on a real device of each API this machine has, with no window.
+        struct Api {
+            const char* name;
+            std::unique_ptr<RenderInterface> (*create)();
+        };
+        const Api apis[] = {{"D3D12", plume::CreateD3D12Interface}, {"Vulkan", plume::CreateVulkanInterface}};
+        int built = 0;
+        for (const Api& api : apis) {
+            const std::unique_ptr<RenderInterface> rhi = api.create();
+            const std::unique_ptr<RenderDevice> device = rhi != nullptr ? rhi->createDevice() : nullptr;
+            if (device == nullptr) {
+                std::printf("  %s: no device on this machine, not checked\n", api.name);
+                continue;
+            }
+            g_device = device.get();
+            const bool ok = build_pipelines(rhi.get()) && g_mark_pipeline != nullptr && g_gradient_pipeline != nullptr;
+            release_pipelines();
+            g_device = nullptr;
+            if (!ok) {
+                fail(std::string(api.name) + ": the interface's pipelines were not all built");
+                continue;
+            }
+            std::printf("  %s: the interface's three pipelines built on %s\n", api.name,
+                        device->getDescription().name.c_str());
+            ++built;
+        }
+        if (built == 0) {
+            fail("no API had a device to build on");
+        }
+
+        if (failures == 0) {
+            std::printf("UI_PIPELINE_SELFTEST_OK\n");
+        }
+        return failures;
 #endif
     }
 

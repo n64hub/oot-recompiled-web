@@ -128,30 +128,6 @@ namespace oot::ui::lighting {
         int smoothing = 2;         // Off, Light, Original, Heavy
         int filter = 2;            // Off, One step, Two steps
         int inspect = 0;           // Off, then one pass to look at instead of the picture
-        // Off, then a numbered variant of one disputed sum in the shaders, so the person can
-        // cycle them in play and say which looks right (the user's idea, 2026-09-24). Not saved,
-        // like Inspect. The variants are listed beside the row in ui_lighting.cpp.
-        int experiment = 0;
-        // THE WINDOWS' AIM (2026-10-08, renderer patch 0044): which window (0 every one), from its
-        // own slope or the old beam's direction, degrees steeper or flatter and turned (15 is as
-        // built), and its light moved along x, y and z (9 is no move). Debugging rows; written to
-        // the file like the rest but put back as built at every launch, since the aim found for the
-        // Temple of Time's tall window is built into the renderer (patch 0045).
-        int window_aim = 0;
-        int window_aim_from = 0;
-        int window_tilt = 15;
-        int window_turn = 15;
-        int window_move_x = 9;
-        int window_move_y = 9;
-        int window_move_z = 9;
-        // CANDIDATES TO CYCLE (2026-10-08, renderer patches 0049 and 0050): Light through stone
-        // (0 stops at stone, 1 stops but the glow in the air passes, 2 the 48 units of 0.4.0) and
-        // Glow test (0 by center, 1 by center with Navi's core too, 2 per pixel as 0.4.0, 3 never
-        // as 0.3.9). Debugging rows, and saved, so a candidate survives a restart.
-        // THE DEFAULTS ARE THE USER'S PICK (2026-10-08, from the test build): "'stops, glow passes'
-        // and 'By center' fixes them without rgressing navi". The glow in the air stays unshadowed.
-        int light_stone = 1;
-        int glow_test = 0;
         // THE WINDOWS' SHAFTS (2026-10-09, renderer patch 0051): Window shafts (0 off, then Faint
         // to Bright) and Shaft length (Short, Medium, Long, Very long).
         int window_shafts = 0;
@@ -161,7 +137,10 @@ namespace oot::ui::lighting {
         // the fixes ("PERFECT", "same with the light beam fixes", "so is sun sung fix!"): what was on
         // is now what the program does. A lighting file that still names them is read past. The
         // same for the switches of 2026-10-21 for the arrow and the hookshot (patches/actor_heap.c),
-        // confirmed the same day ("both of the issues that I brought up have been addressed").
+        // confirmed the same day ("both of the issues that I brought up have been addressed"), and
+        // for the rows the owner removed on 2026-12-03 ("remove all the obsolete debug options that
+        // were very specific to a fix"): Light through stone and Glow test at their picks of
+        // 2026-10-08, Experiment off, and the windows' aim as built (game/render.h).
 
         bool operator==(const Lighting& other) const;
         bool operator!=(const Lighting& other) const { return !(*this == other); }

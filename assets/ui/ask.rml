@@ -31,9 +31,33 @@
             <div class="ask-body">
                 <p class="ask-q" id="ask-question"></p>
                 <p class="prose" id="ask-detail"></p>
+                <!-- Where something is now and where it will go, for a question that moves it: the
+                     saves folder's confirm step (the owner, 2026-12-02, design cc2c7ac4). Shown
+                     only when the question fills it. -->
+                <div class="fromto" id="ask-fromto">
+                    <div class="ft-line">
+                        <span class="ft-tag">Now</span>
+                        <div class="ft-box"><span class="ft-path" id="ask-from"></span><span class="ft-note" id="ask-from-note"></span></div>
+                    </div>
+                    <div class="ft-line ft-mid">
+                        <span class="ft-tag"></span>
+                        <div class="ft-slot"><div class="ft-arrow"><svg class="ft-ic" src="../icons/chevron-down.svg"/></div></div>
+                    </div>
+                    <div class="ft-line">
+                        <span class="ft-tag">New</span>
+                        <div class="ft-box ft-to"><span class="ft-path" id="ask-to"></span><span class="ft-note" id="ask-to-note"></span></div>
+                    </div>
+                </div>
+                <p class="prose" id="ask-said"></p>
             </div>
 
-            <div class="actions">
+            <!-- A third way out, above the pair and as wide as both, for a question that has one:
+                 Choose another folder when Play finds the saves out of reach. Shown only then. -->
+            <div class="actions" id="ask-alt-row">
+                <div class="act-btn act-alt" id="ask-alt"><svg class="act-ic" src="../icons/folder-open.svg"/><span class="act-label" id="ask-alt-label"></span></div>
+            </div>
+
+            <div class="actions" id="ask-pair">
                 <div class="act-btn act-quit" id="ask-no"><span class="act-label" id="ask-no-label">No</span></div>
                 <div class="act-btn act-play" id="ask-yes"><span class="act-label" id="ask-yes-label">Yes</span></div>
             </div>

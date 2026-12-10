@@ -123,81 +123,6 @@ namespace {
         // what the first ray made of each pixel: green a hit, red a hit the depth compare
         // dropped, magenta one dropped as a genuine cut-out, black no hit at all.
         { "inspect",         "Inspect one pass",  { "Off", "Shadows", "Raw shadows", "Occlusion", "Lights", "Bounce", "Reflections", "History", "Fog share", "Hits", "Normals" }, 11 },
-        // Each variant undoes ONE piece of the 2026-09-24 light math, so the person can see
-        // which piece a look comes from: 1 holds every surface at its raster brightness (the
-        // factor capped at one, as before that day); 2 fades the factor toward one by the fog
-        // instead of relighting the unfogged part only; 3 uses the game's own falloff dome in
-        // place of the inverse square core; 4 switches the lights' glow in the air off; 5 holds
-        // the shade to one as the console does (the default is twice that, so a local light
-        // shows on a surface the game already lit in full); 6 turns off the compare of each
-        // first hit against the game's own depth, which drops the hit where they disagree (the
-        // 2026-09-24 seam under Z targeting is suspected of being that).
-        // The last option puts patch 0006's rule back: a tree, a vine or a fence in the
-        // translucent z mode traced by nothing and drawn after the composite, which is what it
-        // did before patch 0010. Here so the two can be put side by side, not because either is
-        // in question.
-        //
-        // IT IS NAMED FOR WHAT IT TAKES AWAY, and that wording was bought the hard way. It read
-        // "Cut-outs translucent" for one build, which describes the mechanism truthfully and
-        // sounds, to anyone who has just been told a cut-out fix shipped, like the switch that
-        // turns the fix ON. The user selected it, it persists, and he then tested the fix with
-        // the fix disabled and reported it still broken. Every other option on this row is a
-        // deviation from normal with Off as normal, so the label has to say which side of that
-        // line it sits on. "untraced (old)" cannot be read as the new thing.
-        //
-        // THE CUT-OUT LADDER (8 to 13) is his ask of 2026-09-30, after patch 0010's one
-        // discriminator changed nothing on his trees: every rule the microcode actually offers
-        // for deciding that a draw in the translucent z mode is really solid geometry, so the
-        // picture can answer instead of me guessing again. Off is the shipping rule (the
-        // coverage cut or the alpha compare). "everything" is the control, not a fix: it is
-        // wrong for water and every glow, and it is there to say whether the mechanism is the
-        // classification at all.
-        { "experiment",      "Experiment",        { "Off", "Surfaces capped", "Fog by lerp", "Game's falloff", "Glow off", "Console clamp", "Depth test off", "Coverage averaged",
-                                                    "Cut-outs untraced (old)", "Solid if writes depth", "Solid if reads depth", "Solid if coverage alpha", "Solid if not forced blend", "Solid: everything",
-                                                    "Reads depth, no shadow", "Reads depth, many tris", "Reads depth, many tris, no shadow",
-                                                    "Alpha tested, no shadow", "Alpha tested, shadows", "Alpha tested, strict, shadows",
-                                                    "Alpha cut, full light", "Alpha cut, full light, shadows",
-                                                    "Retired A", "Retired B",
-                                                    "Alpha cut, keep hit", "Alpha cut, keep hit, shadows",
-                                                    "Coverage or compare (old)",
-                                                    "Reflections: both bits", "Reflections: wider probe", "Reflections: both ways",
-                                                    "Water stays water",
-                                                    "Shade: local after knee", "Shade: local lifts shade", "Shade: both",
-                                                    "Cut-out edge unscaled (old)",
-                                                    "Cut-out quads untraced (old)",
-                                                    "Depthless glows lit (old)",
-                                                    "Light effects untraced (old)" }, 38 },
-        // THE WINDOWS' AIM (the user, 2026-10-08, of the Master Sword room's painted bright patch:
-        // "adjust the alignment of the real ray tracing to actually just match up with that
-        // perfectly ... allow me to cycle through positioning in a debug setting"; "adjust the angle
-        // of the lighting and the depth ... vertically and horizontally ... on the x and y and z
-        // axis"). Renderer patch 0044: which window (numbered as the log lists them), from its own
-        // slope or the old beam's direction, whole degrees steeper or flatter and turned, and its
-        // light moved along the world's axes. Saved, so a setting being tried survives a restart.
-        { "windowaim",       "Aim which window",  { "Every window", "Window 1", "Window 2", "Window 3", "Window 4", "Window 5", "Window 6", "Window 7", "Window 8" }, 9 },
-        { "windowaimfrom",   "Aim from",          { "Its own slope", "The old beam" }, 2 },
-        { "windowtilt",      "Aim up or down",    { "15 flatter", "14 flatter", "13 flatter", "12 flatter", "11 flatter", "10 flatter", "9 flatter", "8 flatter", "7 flatter", "6 flatter", "5 flatter", "4 flatter", "3 flatter", "2 flatter", "1 flatter", "As built", "1 steeper", "2 steeper", "3 steeper", "4 steeper", "5 steeper", "6 steeper", "7 steeper", "8 steeper", "9 steeper", "10 steeper", "11 steeper", "12 steeper", "13 steeper", "14 steeper", "15 steeper" }, 31 },
-        { "windowturn",      "Aim left or right", { "15 left", "14 left", "13 left", "12 left", "11 left", "10 left", "9 left", "8 left", "7 left", "6 left", "5 left", "4 left", "3 left", "2 left", "1 left", "As built", "1 right", "2 right", "3 right", "4 right", "5 right", "6 right", "7 right", "8 right", "9 right", "10 right", "11 right", "12 right", "13 right", "14 right", "15 right" }, 31 },
-        { "windowmovex",     "Move along x",      { "-160 units", "-120 units", "-80 units", "-60 units", "-40 units", "-30 units", "-20 units", "-10 units", "-5 units", "None", "+5 units", "+10 units", "+20 units", "+30 units", "+40 units", "+60 units", "+80 units", "+120 units", "+160 units" }, 19 },
-        { "windowmovey",     "Move along y",      { "-160 units", "-120 units", "-80 units", "-60 units", "-40 units", "-30 units", "-20 units", "-10 units", "-5 units", "None", "+5 units", "+10 units", "+20 units", "+30 units", "+40 units", "+60 units", "+80 units", "+120 units", "+160 units" }, 19 },
-        { "windowmovez",     "Move along z",      { "-160 units", "-120 units", "-80 units", "-60 units", "-40 units", "-30 units", "-20 units", "-10 units", "-5 units", "None", "+5 units", "+10 units", "+20 units", "+30 units", "+40 units", "+60 units", "+80 units", "+120 units", "+160 units" }, 19 },
-        // CANDIDATES TO CYCLE (the user, 2026-10-08, in the Fire Temple: "adds some debugging
-        // options to cycle through so I can test a bunch of different options to see which one
-        // fixes it without regressions"; "my current 4.0 is really good so i neevr want to
-        // accidentally regress here"). Each row ends with 0.4.0's own behavior, named for it.
-        //
-        // Light through stone (renderer patch 0049): whether a torch's or Navi's light goes on
-        // through the stone round it. The first stops it at the first surface it meets, its glow
-        // in the air too; the second leaves that glow as it was; the last is the 48 unit
-        // clearance every non white light had, which let a flame in a niche shine through it.
-        //
-        // Glow test (patches/light_glow.c, renderer patch 0050): how a light's round glow, a flat
-        // card turned to the camera, is hidden. By its center: hidden whole when the light's center
-        // is covered, as on the console, Navi's core still masked per pixel (0046) or, the second,
-        // not; per pixel, which cut the card wherever stone stood in front of it (0.4.0); or never.
-        // Saved, unlike the other Debugging rows, so a candidate being tried survives a restart.
-        { "lightstone",      "Light through stone", { "Stops at stone", "Stops, glow passes", "Passes 48 units (0.4.0)" }, 3 },
-        { "glowtest",        "Glow test",         { "By center", "By center, Navi too", "Per pixel (0.4.0)", "Never (0.3.9)" }, 4 },
         // THE WINDOWS' SHAFTS OF LIGHT (renderer patch 0051, the user, 2026-10-09: "make our own
         // visible light that starts at window and fades closer to the floor but looks way more
         // natural and uses actual lighting somehow"). The air in each window's traced beam,
@@ -279,8 +204,6 @@ namespace {
     constexpr float AMBIENCE_DISTANCE[] = { 600.0f, 1200.0f, 2400.0f, 4000.0f };   // world units where the fade ends (renderer patch 0037)
     // The windows' aim (renderer patch 0044): degrees steeper (or turned) for each step of those
     // rows, and world units for each step of the moves.
-    constexpr float AIM_DEGREES[] = { -15.0f, -14.0f, -13.0f, -12.0f, -11.0f, -10.0f, -9.0f, -8.0f, -7.0f, -6.0f, -5.0f, -4.0f, -3.0f, -2.0f, -1.0f, 0.0f, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7.0f, 8.0f, 9.0f, 10.0f, 11.0f, 12.0f, 13.0f, 14.0f, 15.0f };
-    constexpr float MOVE_UNITS[] = { -160.0f, -120.0f, -80.0f, -60.0f, -40.0f, -30.0f, -20.0f, -10.0f, -5.0f, 0.0f, 5.0f, 10.0f, 20.0f, 30.0f, 40.0f, 60.0f, 80.0f, 120.0f, 160.0f };
     constexpr int SHADOW_RAYS[] = { 1, 2, 4, 8 };        // samples over the sun's disc per lit pixel
     // How dark a figure's shadow goes indoors, as a share of a full sun's darkening, in the
     // quarters the user asked for (2026-09-24). The fixed value this replaced was 0.35.
@@ -369,21 +292,9 @@ namespace {
             case 36: return &l.smoothing;
             case 37: return &l.filter;
             case 38: return &l.inspect;
-            case 39: return &l.experiment;
-            // The windows' aim, added at the end 2026-10-08.
-            case 40: return &l.window_aim;
-            case 41: return &l.window_aim_from;
-            case 42: return &l.window_tilt;
-            case 43: return &l.window_turn;
-            case 44: return &l.window_move_x;
-            case 45: return &l.window_move_y;
-            case 46: return &l.window_move_z;
-            // The candidates, added at the end 2026-10-08.
-            case 47: return &l.light_stone;
-            case 48: return &l.glow_test;
             // The windows' shafts, added at the end 2026-10-09.
-            case 49: return &l.window_shafts;
-            case 50: return &l.shaft_length;
+            case 39: return &l.window_shafts;
+            case 40: return &l.shaft_length;
             default: return nullptr;
         }
     }
@@ -513,7 +424,6 @@ namespace oot::ui::lighting {
         v.distance_fade = pick(DISTANCE_FADE, l.distance_fade);
         v.history_blend = pick(SMOOTHING, l.smoothing);
         v.filter_steps = l.filter;
-        v.experiment = l.experiment;
         v.caster_reach = l.casters;
         v.darkness = pick(DARKNESS, l.darkness);
         v.light_brightness = pick(LIGHT_BRIGHTNESS, l.light_brightness);
@@ -533,15 +443,6 @@ namespace oot::ui::lighting {
         v.wind_z = pick(WIND_Z, l.wind_direction);
         v.indoor_ambience_distance = pick(AMBIENCE_DISTANCE, l.indoor_ambience_distance);
         v.outdoor_ambience_distance = pick(AMBIENCE_DISTANCE, l.outdoor_ambience_distance);
-        v.window_aim = l.window_aim;
-        v.window_aim_from = l.window_aim_from;
-        v.window_tilt = pick(AIM_DEGREES, l.window_tilt);
-        v.window_turn = pick(AIM_DEGREES, l.window_turn);
-        v.window_move_x = pick(MOVE_UNITS, l.window_move_x);
-        v.window_move_y = pick(MOVE_UNITS, l.window_move_y);
-        v.window_move_z = pick(MOVE_UNITS, l.window_move_z);
-        v.light_stone = l.light_stone;
-        v.glow_test = l.glow_test;
         v.shaft_strength = pick(SHAFTS, l.window_shafts);
         v.shaft_length = pick(SHAFT_LENGTH, l.shaft_length);
         return v;
@@ -577,18 +478,6 @@ namespace oot::ui::lighting {
         // Inspect does not survive a launch, like the recorder and the counter: a session that
         // left one pass up must not open on it next time.
         loaded.inspect = 0;
-        loaded.experiment = 0;
-        // The windows' aim starts as built too (2026-10-08): the values the user found for the
-        // Temple of Time's tall window are built into the renderer now (patch 0045), and kept in
-        // the file they would be applied a second time on top of it.
-        const Lighting starts;
-        loaded.window_aim = starts.window_aim;
-        loaded.window_aim_from = starts.window_aim_from;
-        loaded.window_tilt = starts.window_tilt;
-        loaded.window_turn = starts.window_turn;
-        loaded.window_move_x = starts.window_move_x;
-        loaded.window_move_y = starts.window_move_y;
-        loaded.window_move_z = starts.window_move_z;
         g_live = loaded;
         oot::renderer::apply_lighting(values());
     }

@@ -128,6 +128,15 @@ namespace oot::ui {
         // (the user, 2026-09-24: "the slight pull away with movement or as link gets closer can
         // be an option to disable or enable"). The free camera holds its distance either way.
         int camera_drift = 1;
+        // 0 Until an action, 1 Through actions: whether what Link does on his own (a climb, a ledge
+        // hang, a push or a pull, a jump, a fall, a sword's swing) hands the free camera's view back
+        // to the game (0, the game's own way and the default) or keeps it where the stick put it (the
+        // owner, 2026-12-03: "i want a toggle for this to disable that so the free camera position
+        // stays"). patches/free_camera.c, Camera_RequestMode. The game's own way is the default (the
+        // owner, 2026-12-03: "i want the original released functionality for this to be the default");
+        // tried as a Debugging toggle first and confirmed the same day ("it worked perfectly. now please
+        // convert to a main setting"), so it is on the Gameplay page under Free camera.
+        int free_camera_hold = 0;
         // 0 the game's own scissor, 1 the program draws the bars itself. HELD AT 0 AND NOT ON A
         // ROW (2026-09-24): the drawn bars are smooth and cover the interface, because the game's
         // bars are a scissor on the three dimensional view alone and the interface is drawn
@@ -282,17 +291,6 @@ namespace oot::ui {
         // ratio) and the launcher's window with it. Automatic follows the window: see
         // interface_scale below.
         int interface_size = 0;
-        // TEMPORARY DEBUGGING TOGGLES (the user, 2026-10-13: "changing window size makes all options
-        // disappear until i begin moving around the menu again"), one per candidate, on the
-        // Debugging page until the cause is confirmed (the standing rule: every candidate fix its
-        // own toggle). Each 0 off, 1 on; the likeliest fix and the behavior as it stands are On.
-        //   resize_refresh: after a window size or interface size change, the page is refreshed and
-        //                   its focus put back in view, as a move does (the candidate fix)
-        //   scale_reload:   a change of interface size applies every stylesheet again (phase 113)
-        //   smooth_scroll:  lists scroll smoothly to the focus (phase 114)
-        int resize_refresh = 1;
-        int scale_reload = 1;
-        int smooth_scroll = 1;
 
         bool operator==(const Settings& other) const;
         bool operator!=(const Settings& other) const { return !(*this == other); }
@@ -389,9 +387,11 @@ namespace oot::ui {
 
     // The free camera rows as bits for the patch (patches/free_camera.c, through
     // recomp_api.cpp): 1 the Free camera row on, 2 left and right inverted, 4 up and down
-    // inverted; 8 and 16 the same two for the aiming (the Aiming axes row). Read once per game
-    // frame.
+    // inverted; 8 and 16 the same two for the aiming (the Aiming axes row); 1024 the Free camera
+    // holds row on Through actions; 2048 and bits 12 and 13 the Debugging page's scene candidates.
+    // Read once per game frame. free_camera_bits is the same for any settings, for the self-test.
     unsigned int free_camera_mode();
+    unsigned int free_camera_bits(const Settings& s);
 
     // The text rows as bits for the patch (patches/message_assist.c, through recomp_api.cpp):
     // bits 0 and 1 the Text speed row, bit 2 the Skip text row's "always". Read once per frame.

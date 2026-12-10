@@ -79,7 +79,7 @@ Case 'the records, the planning and the app''s own records stay out of the publi
     param($root)
     $tree = Initialize-Repository $root
     $private = @('.tasks.md', '.worklog.md', 'CLAUDE.md', 'PLAN.md', '.scaffold\SCAFFOLD_PLAN.md',
-        '.cleanup\report.md', '.developer-studio\feedback.json')
+        '.cleanup\report.md', '.developer-studio\feedback.json', '.change\cards-and-roms\request.md')
     foreach ($file in $private + 'README.md') {
         $path = Join-Path $tree.Repo $file
         New-Item -ItemType Directory -Path (Split-Path $path) -Force | Out-Null

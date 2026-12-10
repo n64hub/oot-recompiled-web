@@ -165,7 +165,11 @@ namespace oot::input {
         // C up's first person looking turned by the pad too, while gyro aiming is on (the user,
         // 2026-11-22: "a toggle for just the c-up looking ... to also allow gyroscope look").
         bool gyro_look = false;
-        int gyro_sensitivity_percent = DEFAULT_GYRO_SENSITIVITY_PERCENT;
+        // Turning left and right, and tilting up and down, each its own (the user, 2026-12-03: "x is
+        // likely less room than y would be because its easy to tilt a controller up and down but not
+        // so much left or right"). A file from before the split gives its one value to both.
+        int gyro_sensitivity_x_percent = DEFAULT_GYRO_SENSITIVITY_PERCENT;
+        int gyro_sensitivity_y_percent = DEFAULT_GYRO_SENSITIVITY_PERCENT;
         int gyro_axes = 0;
     };
 

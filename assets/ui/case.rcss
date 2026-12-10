@@ -947,6 +947,202 @@ scrollbarvertical sliderbar
 	color: var(--color-on-lime);
 }
 
+/* THE THIRD WAY OUT (the owner, 2026-12-02, design cc2c7ac4, B): Choose another folder, as wide
+ * as the pair under it and set off from it by air rather than a rule. Outlined in the lime, as
+ * a thing to do that is not the question's own answer; it fills a dark green under the pointer
+ * or the focus, and carries the ring every action button has. */
+.act-alt
+{
+	background-color: transparent;
+	border-color: var(--color-lime);
+	color: var(--color-lime);
+}
+
+.act-alt:hover,
+.act-alt:focus,
+.act-alt.on
+{
+	background-color: var(--color-alt-lit);
+	color: var(--color-lime-bright);
+}
+
+.act-alt .act-ic
+{
+	width: var(--act-icon);
+	height: var(--act-icon);
+	margin-right: var(--act-icon-gap);
+	image-color: var(--color-lime);
+}
+
+.act-alt:hover .act-ic,
+.act-alt.on .act-ic
+{
+	image-color: var(--color-lime-bright);
+}
+
+#ask-alt-row
+{
+	display: none;
+	padding-top: var(--space-3);
+}
+
+#ask-pair.after-alt
+{
+	border-top-width: 0;
+	margin-top: 0;
+	padding-top: var(--ft-gap);
+}
+
+/* A folder's path, on a line of its own inside a sentence, so a long one never breaks the words
+ * around it. */
+.ask-path
+{
+	display: block;
+	margin: var(--space-1) 0;
+	font-family: var(--font-mono);
+	font-size: var(--size-path);
+}
+
+/* THE CONFIRM STEP'S TWO FOLDERS (design cc2c7ac4, B): where the saves are now and where they
+ * will go, each in a box beside its tag, the new one edged in the lime, and a gold arrow across
+ * the line between them. Shown only by a question that fills it. */
+.fromto
+{
+	display: none;
+	margin: var(--space-1) 0 var(--space-3);
+}
+
+.ft-line
+{
+	display: flex;
+	flex-direction: row;
+	align-items: flex-start;
+}
+
+.ft-tag
+{
+	width: var(--ft-tag-width);
+	margin-right: var(--ft-tag-gap);
+	flex: 0 0 auto;
+	padding-top: var(--space-3);
+	font-size: var(--size-label);
+	letter-spacing: var(--tracking-label);
+	text-transform: uppercase;
+	color: var(--color-faint);
+}
+
+.ft-box
+{
+	flex: 1 1 auto;
+	display: block;
+	padding: var(--ft-box-pad-y) var(--space-3);
+	border: var(--rule) var(--color-line);
+	background-color: var(--color-slate);
+}
+
+.ft-box.ft-to
+{
+	border-color: var(--color-lime);
+	background-color: var(--color-accent-hover);
+}
+
+.ft-path
+{
+	display: block;
+	font-family: var(--font-mono);
+	font-size: var(--size-path);
+	color: var(--color-ink);
+}
+
+.ft-note
+{
+	display: block;
+	margin-top: var(--space-1);
+	font-size: var(--size-path);
+	color: var(--color-dim);
+}
+
+.ft-mid
+{
+	height: var(--ft-gap);
+}
+
+.ft-mid .ft-tag
+{
+	padding-top: 0;
+}
+
+.ft-slot
+{
+	flex: 1 1 auto;
+	display: flex;
+	justify-content: center;
+}
+
+.ft-arrow
+{
+	position: relative;
+	top: var(--ft-arrow-reach);
+	z-index: var(--z-over);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: var(--ft-arrow);
+	height: var(--ft-arrow);
+	border: var(--rule) var(--color-gold);
+	background-color: var(--color-slate-deep);
+}
+
+.ft-ic
+{
+	width: var(--ft-arrow-icon);
+	height: var(--ft-arrow-icon);
+	image-color: var(--color-gold);
+}
+
+#ask-said
+{
+	display: none;
+	color: var(--color-dim);
+	font-size: var(--size-note);
+}
+
+/* THE SAVES ROW'S PAIR on Your files (design cc2c7ac4, B): Open and Change as two small buttons
+ * at the row's end, always shown on that row, where every other row has its Open link only while
+ * it is pointed at or focused. The focus moves between them with Left and Right and wears the
+ * ring every action button has. */
+#files-rows .row .act-btn.row-btn
+{
+	display: none;
+	flex: 0 0 auto;
+	min-height: var(--row-btn-height);
+	padding: 0 var(--space-4);
+	margin-left: var(--space-2);
+}
+
+#files-rows .row .row-btn .act-label
+{
+	font-size: var(--size-note);
+}
+
+#files-rows .row.with-change .act-btn.row-btn
+{
+	display: flex;
+}
+
+#files-rows .row.with-change .open,
+#files-rows .row.with-change:hover .open,
+#files-rows .row.with-change.on .open
+{
+	display: none;
+}
+
+body.in-shell #files-rows .row.with-change
+{
+	padding-top: var(--space-3);
+	padding-bottom: var(--space-3);
+}
+
 /* The first run questions. A reading surface with two answers, so it gets prose spacing rather
  * than the rows' density, and the question itself carries the weight the rows' labels do not. */
 .ask-body

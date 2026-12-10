@@ -1,4 +1,6 @@
 #include "ui/ui_shell.h"
+#include "ui/splash_hold.h"
+#include "ui/files_return.h"
 #include "ui/ui_fonts.h"
 #include "ui/ui_warps.h"
 #include "game/warp_places.h"
@@ -55,6 +57,7 @@
 #include <mutex>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #ifdef _WIN32
@@ -87,7 +90,7 @@ namespace {
     struct Command {
         enum class Kind {
             Open, Close, Toggle, Nav, NavRelease, AskClose, Activity, MouseMove, MouseButton, MouseWheel,
-            Text, Key, TextAccept, TextEscape, BrowsePath
+            Text, Key, TextAccept, TextEscape, BrowsePath, SavesPlan, SavesResult
         } kind;
         oot::ui::shell::Screen screen = oot::ui::shell::Screen::None;
         oot::ui::shell::Nav nav = oot::ui::shell::Nav::Accept;
@@ -96,7 +99,11 @@ namespace {
         bool down = false;  // MouseButton; Key: control held
         bool shift = false; // Key
         float delta = 0.0f; // MouseWheel
-        std::string text{}; // Text, BrowsePath
+        std::string text{}; // Text, BrowsePath; SavesResult: the lead
+        std::string note{}; // SavesResult: the line under it
+        std::filesystem::path path{};          // SavesPlan: the folder picked
+        oot::places::SavesMove saves{};        // SavesPlan: what picking it would do
+        bool flag = false;  // SavesPlan: on the way to Play; SavesResult: it was moved
     };
 
     std::mutex g_queue_mutex;
@@ -193,6 +200,12 @@ namespace {
     // A state line is read at a glance and then in the way, so it goes sooner than the startup
     // hint, which is teaching something.
     constexpr double NOTICE_SECONDS = 1.8;
+    // A saves folder's change names two folders, which take longer to read than a state line.
+    constexpr double SAVES_NOTICE_SECONDS = 8.0;
+    // A saves folder's notice is up: it stays its whole time rather than going on the next press,
+    // and the startup hint, when Play comes straight after it, waits until it has gone.
+    bool g_saves_notice = false;
+    bool g_hint_waiting = false;
     constexpr double HINT_FADE_SECONDS = 0.3;
     bool g_hint_visible = false;
     double g_hint_seconds = HINT_SECONDS;
@@ -212,6 +225,7 @@ namespace {
     bool g_splash_poured = false;
     bool g_splash_skip = false;
     int g_splash_frames = 0;   // frames drawn while it shows, for the pour (poll_splash)
+    oot::ui::shell::SplashHold g_splash_hold;   // a page asked for while it shows opens when it ends (splash_hold.h)
     // The splash stays until the pour has filled and a beat after (tokens.rcss, --splash-pour-*).
     constexpr double SPLASH_MIN_SECONDS = static_cast<double>(oot::ui::tokens::splash_pour_first) +
                                           oot::ui::tokens::splash_pour_hold + oot::ui::tokens::splash_pour_rest +
@@ -443,6 +457,7 @@ namespace {
     void moments_nav(Nav nav);
     std::string with_bindings(const std::string& note);
     void click_ask(bool yes);
+    void click_ask_alt();
     bool ask_next_question();
     void reflect_files();
     void nudge_setting(int row, int direction);
@@ -482,6 +497,7 @@ namespace {
     // The two warnings the user asked for on 2026-09-26. Declared here because they are raised
     // from the row handlers well above the confirmation machinery they are built on.
     void confirm_debugging(Screen back);
+    void confirm_play_without_saving(const std::string& problem);
     void confirm_reset(Screen back);
     void confirm_close();
     bool recorder_needs_warning(int row, int wanted);
@@ -588,7 +604,12 @@ namespace {
                     click_ask(id == "ask-yes");
                     return;
                 }
-                if (id == "files-left" || id == "files-right" || id.compare(0, 5, "frow-") == 0 || id.compare(0, 6, "fopen-") == 0) {
+                if (id == "ask-alt") {
+                    click_ask_alt();
+                    return;
+                }
+                if (id == "files-left" || id == "files-right" || id.compare(0, 5, "frow-") == 0 || id.compare(0, 6, "fopen-") == 0 ||
+                    id.compare(0, 7, "fbopen-") == 0 || id.compare(0, 8, "fchange-") == 0) {
                     click_files(id);
                     return;
                 }
@@ -798,12 +819,7 @@ namespace {
         static const int recorder = oot::ui::row_index("recorder");
         static const int length = oot::ui::row_index("recordlength");
         static const int comparison = oot::ui::row_index("comparisonshots");   // 2026-10-09
-        // The resize candidates (2026-10-13, ui_settings.h), until the cause is confirmed.
-        static const int resize_refresh = oot::ui::row_index("resizerefresh");
-        static const int scale_reload = oot::ui::row_index("scalereload");
-        static const int smooth_scroll = oot::ui::row_index("smoothscroll");
-        return (row >= 0) && (row == recorder || row == length || row == comparison || row == resize_refresh ||
-                              row == scale_reload || row == smooth_scroll);
+        return (row >= 0) && (row == recorder || row == length || row == comparison);
     }
 
     // COMPARISON SHOTS SHOWS ONLY WHILE SCREENSHOTS IS ON (the user, 2026-10-09: "this being enabled
@@ -841,6 +857,7 @@ namespace {
         return nullptr;
     }
 
+    // Comparison shots only while Screenshots is on (above).
     bool is_hidden_debug_setting(int row, const oot::ui::Settings& s) {
         static const int comparison = oot::ui::row_index("comparisonshots");
         return (row >= 0) && (row == comparison) && (s.screenshots == 0);
@@ -849,9 +866,7 @@ namespace {
 
     bool is_debug_lighting(int row) {
         const std::string key = oot::ui::lighting::row_key(row);
-        return key == "inspect" || key == "experiment" ||
-               (key.compare(0, 6, "window") == 0 && key != "windowshafts") ||   // the window tuning tools
-               key == "lightstone" || key == "glowtest" ||   // the candidates of 2026-10-08
+        return key == "inspect" ||
                key.compare(0, 3, "fix") == 0;                // a candidate fix, one switch each (the rule of 2026-10-12)
     }
 
@@ -1049,7 +1064,13 @@ namespace {
             return rows;
         }
         if (screen == Screen::Gameplay) {
-            for (const char* key : { "camera", "cameraaxes", "aimaxes", "aimaxesleft", "cameradistance", "cameradrift",
+            // Free camera holds, under Free camera while it is on (confirmed by the owner, 2026-12-03:
+            // "it worked perfectly. now please convert to a main setting").
+            add("camera");
+            if (s.free_camera != 0) {
+                add("camerahold");
+            }
+            for (const char* key : { "cameraaxes", "aimaxes", "aimaxesleft", "cameradistance", "cameradrift",
                                      "textspeed", "textskip", "lowhealthbeep" }) {
                 add(key);
             }
@@ -1389,11 +1410,10 @@ namespace {
             { "raytracing", "sun" }, { "shadow", "moon" }, { "casters", "moon" }, { "indoorlight", "house" },
             { "indoorambience", "mountain" }, { "outdoorambience", "mountain" }, { "indoordust", "wind" },
             { "outdoordust", "wind" }, { "darkness", "moon" }, { "light", "lightbulb" }, { "occlusion", "layers" },
-            { "bounce", "refresh-cw" }, { "reflection", "sparkles" }, { "glowtest", "bug" }, { "glow", "sparkles" },
+            { "bounce", "refresh-cw" }, { "reflection", "sparkles" }, { "glow", "sparkles" },
             { "wind", "wind" }, { "haze", "sun" }, { "fogfade", "mountain" }, { "distancefade", "mountain" },
             { "smoothing", "sliders-horizontal" }, { "filter", "sliders-horizontal" }, { "inspect", "eye" },
-            { "experiment", "bug" }, { "windowshafts", "sun" }, { "shaftlength", "sun" }, { "windowaim", "crosshair" },
-            { "windowtilt", "crosshair" }, { "windowturn", "crosshair" }, { "windowmove", "crosshair" },
+            { "windowshafts", "sun" }, { "shaftlength", "sun" },
             // A candidate fix on the Debugging menu (the rule of 2026-10-12)
             { "fix", "bug" },
         };
@@ -1784,11 +1804,8 @@ namespace {
     // the list on rows that were already in full view, so changing a value scrolled the menu. The
     // list moves only when the row is actually outside it, and then by exactly the amount that
     // brings it back. Run after the context's update and before it renders.
-    // How the lists scroll to the focus: smoothly (phase 114), or at once while the Debugging
-    // toggle for it is off (a resize candidate, 2026-10-13).
-    Rml::ScrollBehavior list_scroll() {
-        return oot::ui::settings().smooth_scroll != 0 ? Rml::ScrollBehavior::Smooth : Rml::ScrollBehavior::Instant;
-    }
+    // How the lists scroll to the focus (phase 114).
+    constexpr Rml::ScrollBehavior LIST_SCROLL = Rml::ScrollBehavior::Smooth;
 
     // Brings `e` into view in the scrolling `list`: only when it is outside it, and by exactly the
     // amount that brings it back (the measured way, above). Shared by every list the focus walks.
@@ -1803,10 +1820,10 @@ namespace {
         const float slack = 2.0f;   // a pixel of rounding is not a reason to move
         // Smoothly, as everything in the menus moves (phase 114).
         if (top < scroll - slack) {
-            list->ScrollTo(Rml::Vector2f(list->GetScrollLeft(), top), list_scroll());
+            list->ScrollTo(Rml::Vector2f(list->GetScrollLeft(), top), LIST_SCROLL);
         }
         else if (bottom > scroll + view + slack) {
-            list->ScrollTo(Rml::Vector2f(list->GetScrollLeft(), bottom - view), list_scroll());
+            list->ScrollTo(Rml::Vector2f(list->GetScrollLeft(), bottom - view), LIST_SCROLL);
         }
     }
 
@@ -2037,6 +2054,10 @@ namespace {
                         break;
                     case RowKind::Play:
                         if (launch::rom_ready()) {
+                            if (const std::string problem = oot::places::saves_problem(); !problem.empty()) {
+                                confirm_play_without_saving(problem);
+                                break;
+                            }
                             g_launch_note = "Starting";
                             refresh_rows(screen);
                             launch::request_play();
@@ -2182,6 +2203,7 @@ namespace {
         const char* label;
         std::filesystem::path shown;
         std::filesystem::path open;
+        bool change = false;   // Open and Change as a pair: the Saves row (design cc2c7ac4)
     };
 
     std::vector<FileRow> g_file_rows;
@@ -2196,7 +2218,7 @@ namespace {
         // of the app data"), then the program's own files, then the person's.
         rows.push_back({ "Everything", oot::places::data(), oot::places::data() });
         rows.push_back({ "Program files", oot::places::program(), oot::places::program() });
-        rows.push_back({ "Saves", oot::places::saves(), oot::places::saves() });
+        rows.push_back({ "Saves", oot::places::saves(), oot::places::saves(), true });
         rows.push_back({ "Mods", oot::places::mods(), oot::places::mods() });
         // Where a person puts a texture pack (2026-09-30). It is made at start rather than on
         // demand, so this row opens a folder that is there rather than reporting a missing one
@@ -2233,6 +2255,20 @@ namespace {
     // for delete and back need focus and hover styles"). The buttons take the `on` class the whole
     // interface uses for a lit control.
     int g_ffocus = 0;
+    // On a row with Open and Change, which of the two has the focus: Change when true.
+    bool g_fchange = false;
+
+    // The Saves row's pair, shown before the game starts: the runtime has the folder once it has.
+    bool row_has_change(int index) {
+#ifdef __EMSCRIPTEN__
+        // A page keeps its saves in the browser's storage, and a browser has no folder picker to choose another
+        // (launch.cpp), so its Saves row has Open alone.
+        (void)index;
+        return false;
+#endif
+        return index >= 0 && index < static_cast<int>(g_file_rows.size()) && g_file_rows[index].change &&
+               !g_game_started;
+    }
 
     void apply_files_focus() {
         if (g_files_doc == nullptr) {
@@ -2242,6 +2278,13 @@ namespace {
         for (int i = 0; i < static_cast<int>(FILES_ROW_SLOTS); ++i) {
             if (Rml::Element* e = g_files_doc->GetElementById("frow-" + std::to_string(i))) {
                 e->SetClass("on", i == g_ffocus);
+            }
+            const bool pair = i == g_ffocus && row_has_change(i);
+            if (Rml::Element* e = g_files_doc->GetElementById("fbopen-" + std::to_string(i))) {
+                e->SetClass("on", pair && !g_fchange);
+            }
+            if (Rml::Element* e = g_files_doc->GetElementById("fchange-" + std::to_string(i))) {
+                e->SetClass("on", pair && g_fchange);
             }
         }
         // THE LIST FOLLOWS THE FOCUS (the user, 2026-10-13: "it doesn't scroll down to other
@@ -2283,6 +2326,7 @@ namespace {
             }
             if (Rml::Element* e = g_files_doc->GetElementById(row_id)) {
                 e->SetProperty("display", "flex");
+                e->SetClass("with-change", row_has_change(static_cast<int>(i)));
             }
             set_text(g_files_doc, "flabel-" + std::to_string(i), g_file_rows[i].label);
             set_text(g_files_doc, "fvalue-" + std::to_string(i),
@@ -2336,7 +2380,30 @@ namespace {
 #endif
     }
 
+    void confirm_saves_move(const std::filesystem::path& picked, const oot::places::SavesMove& move,
+                            bool then_play);
+
     void click_files(const std::string& id) {
+        if (id.compare(0, 8, "fchange-") == 0) {
+            const int index = std::atoi(id.c_str() + 8);
+            if (row_has_change(index)) {
+                g_ffocus = index;
+                g_fchange = true;
+                apply_files_focus();
+                launch::request_pick_saves_folder(false);
+            }
+            return;
+        }
+        if (id.compare(0, 7, "fbopen-") == 0) {
+            const int index = std::atoi(id.c_str() + 7);
+            if (index >= 0 && index < static_cast<int>(g_file_rows.size())) {
+                g_ffocus = index;
+                g_fchange = false;
+                apply_files_focus();
+                open_in_file_browser(g_file_rows[index].open);
+            }
+            return;
+        }
         if (id == "files-left") {
             // Cancel the arming if it is armed, otherwise leave.
             if (g_remove_armed) {
@@ -2369,6 +2436,7 @@ namespace {
             const int index = std::atoi(id.c_str() + (id[1] == 'r' ? 5 : 6));
             if (index >= 0 && index < static_cast<int>(g_file_rows.size())) {
                 g_ffocus = index;
+                g_fchange = false;
                 apply_files_focus();
                 open_in_file_browser(g_file_rows[index].open);
             }
@@ -2388,6 +2456,9 @@ namespace {
         const int left = rows;        // Close, or No, keep everything
         const int right = rows + 1;   // Uninstall, or Yes, uninstall
         const bool on_buttons = g_ffocus >= rows;
+        if (nav == Nav::Up || nav == Nav::Down) {
+            g_fchange = false;
+        }
         switch (nav) {
             case Nav::Up:
                 if (on_buttons) {
@@ -2407,14 +2478,21 @@ namespace {
                 break;
             case Nav::Left:
             case Nav::Right:
-                // Sideways only within the pair: a row has nothing beside it.
+                // Sideways within the bar's pair, and within the Saves row's Open and Change; any
+                // other row has nothing beside it.
                 if (on_buttons) {
                     g_ffocus = nav == Nav::Left ? left : right;
                     apply_files_focus();
                 }
+                else if (row_has_change(g_ffocus)) {
+                    g_fchange = nav == Nav::Right;
+                    apply_files_focus();
+                }
                 break;
             case Nav::Accept:
-                if (g_ffocus < rows) {
+                if (g_ffocus < rows && g_fchange && row_has_change(g_ffocus)) {
+                    click_files("fchange-" + std::to_string(g_ffocus));
+                } else if (g_ffocus < rows) {
                     click_files("frow-" + std::to_string(g_ffocus));
                 } else if (g_ffocus == rows) {
                     click_files("files-left");
@@ -2472,17 +2550,148 @@ namespace {
         Screen back = Screen::Settings;   // where No, Escape and a finished Yes return to
         bool danger = false;              // the detail drawn as a red notice: something will be lost
         bool closing = false;             // the window's close button asked it (confirm_close)
+        bool yes_danger = false;          // Yes is the warning red's outline, not the lime
+        bool focus_yes = false;           // the focus starts on Yes, for a Yes that loses nothing
+
+        // A path inside the detail, on a line of its own, and the detail's words after it.
+        std::string detail_path;
+        std::string detail_more;
+
+        // A third way out above the pair, as wide as both (design cc2c7ac4, B). It does not answer
+        // the question: the question stays up while what it opened runs, and the focus starts on it.
+        std::string alt_label;
+        std::function<void()> alt;
+
+        // Where something is now and where it goes, and a paragraph under the two.
+        std::string from_path;
+        std::string from_note;
+        std::string to_path;
+        std::string to_note;
+        std::string said;
     };
     bool g_confirm_open = false;
     Confirm g_confirm;
     void reflect_ask();
+    void ask_focus_draw();
+    // Which of a question's answers has the focus: Yes when true, No otherwise, and the third way
+    // out above them when a confirmation has one and it is lit.
+    bool g_ask_yes = false;
+    bool g_ask_alt = false;
+    // The question up is the saves folder's confirm step raised from Your files, so going back
+    // there keeps the focus on Change (files_return.h). Any question raised after it clears this.
+    bool g_files_keep_place = false;
 
     // Put a question up and take the answer to the callback. The caller says where No goes.
     void ask_confirm(Confirm confirm) {
+        g_files_keep_place = false;
         g_confirm = std::move(confirm);
         g_confirm_open = true;
         reflect_ask();
         show(Screen::Ask);
+        g_ask_alt = !g_confirm.alt_label.empty();
+        g_ask_yes = g_confirm.focus_yes;
+        ask_focus_draw();
+    }
+
+    // PLAY WITH THE SAVES OUT OF REACH (the owner, 2026-11-30: Play closed the program when their
+    // saves folder's drive was not connected, and "we need to gracefully allow it to still be ran
+    // without the saves if the users chooses"). Says which folder and why, and starts only on Yes.
+    //
+    // CHOOSE ANOTHER FOLDER (the owner, 2026-12-02, design cc2c7ac4, B) sits above the pair and
+    // has the focus: the folder picker, then the confirm step, then Play. The folder's path is on a
+    // line of its own, and the reason after it starts its own sentence.
+    void confirm_play_without_saving(const std::string& problem) {
+        Confirm c;
+        c.title = "Your saves";
+        c.question = "Play without saving?";
+        // reach_problem says "where: why", and a folder's name on Windows cannot hold a colon
+        // followed by a space, so the first one is the seam.
+        const size_t seam = problem.find(": ");
+        std::string why = seam == std::string::npos ? std::string() : problem.substr(seam + 2);
+        if (!why.empty()) {
+            why[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(why[0])));
+            if (why.back() != '.') {
+                why += '.';
+            }
+            why += ' ';
+        }
+        c.detail = "The saves folder cannot be reached:";
+        c.detail_path = seam == std::string::npos ? problem : problem.substr(0, seam);
+        c.detail_more = why + "If it is on a drive that is not connected, connect it and press Play "
+                        "again. Playing now starts the game without your saves and moments, and "
+                        "anything saved this time is deleted when you quit.";
+#ifndef __EMSCRIPTEN__
+        // Not on a page, which has no folder picker (row_has_change).
+        c.alt_label = "Choose another folder";
+        c.alt = [] { launch::request_pick_saves_folder(true); };
+#endif
+        c.no_label = "Cancel";
+        c.yes_label = "Play without saving";
+        c.yes_danger = true;
+#ifndef __EMSCRIPTEN__
+        c.foot = "Choose another folder shows where your saves will go before anything changes";
+#endif
+        c.back = Screen::Launch;
+        c.danger = true;
+        c.answered = [](bool yes) {
+            if (yes) {
+                g_launch_note = "Starting without saving";
+                launch::request_play_without_saving();
+            }
+        };
+        ask_confirm(std::move(c));
+    }
+
+    // THE CONFIRM STEP (design cc2c7ac4, B): before a single file moves, where the saves are now,
+    // where they will go, and what each folder is left as. The owner's rule (places.h, SavesMove)
+    // is said under the two in full, because this is the one place a change is decided.
+    void confirm_saves_move(const std::filesystem::path& picked, const oot::places::SavesMove& move,
+                            bool then_play) {
+        Confirm c;
+        c.title = "Your saves";
+        c.question = "Save to this folder from now on?";
+        c.from_path = utf8(move.from);
+        c.from_note = !move.from_problem.empty() ? "Out of reach, so nothing can be copied from it. Left as it is."
+                    : move.from_has_files        ? "Your saves and moments. Left here as they are."
+                                                 : "Holds no saves yet. Left as it is.";
+        c.to_path = utf8(move.to);
+        if (move.to_has_files) {
+            c.to_note = "Already holds files, so it is used as it is and nothing is copied into it.";
+        }
+        else if (move.copies()) {
+            c.to_note = move.made_inside ? "Made inside the folder you picked, and your saves and moments are copied into it."
+                                         : "Holds no files, so your saves and moments are copied into it.";
+        }
+        else {
+            c.to_note = move.made_inside ? "Made inside the folder you picked. Nothing is copied into it."
+                                         : "Holds no files. Nothing is copied into it.";
+        }
+        c.said = "The game then saves only to the new folder. A copy never replaces a save: a folder "
+                 "that already has saves is used as it is, and nothing is ever copied back into a "
+                 "folder you left, even when one that was out of reach comes back.";
+        c.no_label = "Cancel";
+        c.yes_label = "Use this folder";
+        c.focus_yes = true;
+        c.foot = "To go back later, change the folder again in Your files and pick the old one";
+        c.back = then_play ? Screen::Launch : Screen::Files;
+        c.answered = [picked, then_play](bool yes) {
+            if (yes) {
+                if (then_play) {
+                    g_launch_note = "Starting";
+                }
+                launch::request_move_saves(picked, then_play);
+                return;
+            }
+            // Cancel on the way to Play goes back to the question it came from, while the saves
+            // are still out of reach.
+            if (then_play) {
+                if (const std::string problem = oot::places::saves_problem(); !problem.empty()) {
+                    confirm_play_without_saving(problem);
+                }
+            }
+        };
+        ask_confirm(std::move(c));
+        g_files_keep_place = !then_play;
     }
 
     // THE WAY INTO THE DEBUGGING MENU, and the warning is the door rather than a line of small
@@ -2683,18 +2892,69 @@ namespace {
         return false;
     }
 
-    // Which of a question's two answers has the focus (Left and Right move it): No by default.
-    bool g_ask_yes = false;
-
     void ask_focus_draw() {
         if (g_ask_doc == nullptr) {
             return;
         }
+        if (Rml::Element* alt = g_ask_doc->GetElementById("ask-alt")) {
+            alt->SetClass("on", g_ask_alt);
+        }
         if (Rml::Element* no = g_ask_doc->GetElementById("ask-no")) {
-            no->SetClass("on", !g_ask_yes);
+            no->SetClass("on", !g_ask_alt && !g_ask_yes);
         }
         if (Rml::Element* yes = g_ask_doc->GetElementById("ask-yes")) {
-            yes->SetClass("on", g_ask_yes);
+            yes->SetClass("on", !g_ask_alt && g_ask_yes);
+        }
+    }
+
+    bool ask_has_alt() {
+        return g_confirm_open && !g_confirm.alt_label.empty();
+    }
+
+    // The parts only some questions use: shown when the confirmation fills them, gone otherwise.
+    void reflect_ask_parts() {
+        const bool confirm = g_confirm_open;
+        const auto shown = [](const char* id, bool on, const char* display) {
+            if (Rml::Element* e = g_ask_doc->GetElementById(id)) {
+                e->SetProperty("display", on ? display : "none");
+            }
+        };
+        shown("ask-fromto", confirm && !g_confirm.to_path.empty(), "block");
+        shown("ask-said", confirm && !g_confirm.said.empty(), "block");
+        shown("ask-alt-row", ask_has_alt(), "flex");
+        if (Rml::Element* pair = g_ask_doc->GetElementById("ask-pair")) {
+            pair->SetClass("after-alt", ask_has_alt());
+        }
+        if (Rml::Element* yes = g_ask_doc->GetElementById("ask-yes")) {
+            const bool red = confirm && g_confirm.yes_danger;
+            yes->SetClass("act-danger", red);
+            yes->SetClass("act-play", !red);
+        }
+        if (!confirm) {
+            shown("ask-detail", true, "block");
+            return;
+        }
+        shown("ask-detail", !g_confirm.detail.empty(), "block");
+        if (!g_confirm.detail_path.empty()) {
+            if (Rml::Element* detail = g_ask_doc->GetElementById("ask-detail")) {
+                detail->SetInnerRML(escape(g_confirm.detail) + "<span class=\"ask-path\">" +
+                                    escape(g_confirm.detail_path) + "</span>" + escape(g_confirm.detail_more));
+            }
+        }
+        set_text(g_ask_doc, "ask-alt-label", g_confirm.alt_label);
+        set_text(g_ask_doc, "ask-from", g_confirm.from_path);
+        set_text(g_ask_doc, "ask-from-note", g_confirm.from_note);
+        set_text(g_ask_doc, "ask-to", g_confirm.to_path);
+        set_text(g_ask_doc, "ask-to-note", g_confirm.to_note);
+        set_text(g_ask_doc, "ask-said", g_confirm.said);
+    }
+
+    // The third way out: what it opens runs while the question stays up, so a picker closed
+    // without a choice leaves the person where they were.
+    void click_ask_alt() {
+        if (g_confirm_open && g_confirm.alt) {
+            const std::function<void()> alt = g_confirm.alt;
+            alt();
         }
     }
 
@@ -2715,8 +2975,10 @@ namespace {
             set_text(g_ask_doc, "ask-no-label", g_confirm.no_label);
             set_text(g_ask_doc, "ask-yes-label", g_confirm.yes_label);
             set_text(g_ask_doc, "ask-foot", g_confirm.foot);
+            reflect_ask_parts();
             return;
         }
+        reflect_ask_parts();
         if (g_question == Question::Updates) {
             set_text(g_ask_doc, "ask-title", "Before you start");
             set_text(g_ask_doc, "ask-question", "Should this check for updates?");
@@ -2867,7 +3129,7 @@ namespace {
                 const bool on = static_cast<int>(i) == g_bfocus;
                 e->SetClass("on", on);
                 if (on) {
-                    e->ScrollIntoView(Rml::ScrollIntoViewOptions{ Rml::ScrollAlignment::Nearest, Rml::ScrollAlignment::Nearest, list_scroll() });
+                    e->ScrollIntoView(Rml::ScrollIntoViewOptions{ Rml::ScrollAlignment::Nearest, Rml::ScrollAlignment::Nearest, LIST_SCROLL });
                 }
             }
         }
@@ -3250,7 +3512,7 @@ namespace {
             }
             Rml::Element* shown = binding != nullptr ? binding : g_controls_doc->GetElementById("row-" + n);
             if (i == g_cfocus && shown != nullptr) {
-                shown->ScrollIntoView(Rml::ScrollIntoViewOptions{ Rml::ScrollAlignment::Nearest, Rml::ScrollAlignment::Nearest, list_scroll() });
+                shown->ScrollIntoView(Rml::ScrollIntoViewOptions{ Rml::ScrollAlignment::Nearest, Rml::ScrollAlignment::Nearest, LIST_SCROLL });
             }
             for (int s = 0; s < oot::input::BINDINGS_PER_INPUT; ++s) {
                 if (Rml::Element* e = g_controls_doc->GetElementById("cslot-" + n + "-" + std::to_string(s))) {
@@ -3645,7 +3907,14 @@ namespace {
         g_hint_since = Clock::now();
         g_hint_seconds = seconds;
         g_hint_wants_activity.store(true, std::memory_order_relaxed);
+        g_saves_notice = false;
         std::fprintf(stderr, "[ui] toast: %s%s%s\n", lead.c_str(), note.empty() ? "" : ". ", note.c_str());
+    }
+
+    void show_saves_notice(const std::string& lead, const std::string& note) {
+        show_toast(lead, note, SAVES_NOTICE_SECONDS);
+        g_hint_wants_activity.store(false, std::memory_order_relaxed);
+        g_saves_notice = true;
     }
 
     void show_hint() {
@@ -3685,7 +3954,12 @@ namespace {
             g_hint_doc->Hide();
             g_hint_visible = false;
             g_hint_fading = false;
+            g_saves_notice = false;
             say("hint gone");
+            if (g_hint_waiting) {
+                g_hint_waiting = false;
+                show_hint();
+            }
         }
     }
 
@@ -4030,7 +4304,7 @@ namespace {
             if (Rml::Element* e = g_warps_doc->GetElementById("wrow-" + std::to_string(i))) {
                 e->SetClass("on", i == g_wfocus);
                 if (i == g_wfocus) {
-                    e->ScrollIntoView(Rml::ScrollIntoViewOptions{ Rml::ScrollAlignment::Nearest, Rml::ScrollAlignment::Nearest, list_scroll() });
+                    e->ScrollIntoView(Rml::ScrollIntoViewOptions{ Rml::ScrollAlignment::Nearest, Rml::ScrollAlignment::Nearest, LIST_SCROLL });
                 }
             }
         }
@@ -4132,7 +4406,7 @@ namespace {
                 e->SetClass("cursor", (slot == g_mfocus) && (g_mzone == MomentZone::Rows));
                 if (slot == g_mfocus) {
                     e->ScrollIntoView(Rml::ScrollIntoViewOptions{ Rml::ScrollAlignment::Nearest,
-                                                                  Rml::ScrollAlignment::Nearest, list_scroll() });
+                                                                  Rml::ScrollAlignment::Nearest, LIST_SCROLL });
                 }
             }
         }
@@ -5584,6 +5858,7 @@ namespace {
         const Screen previous = g_screen;
         if (screen == Screen::Ask && previous != Screen::Ask) {
             g_ask_yes = false;
+            g_ask_alt = false;
         }
         // The menu opening over the game and closing again (phase 111).
         if (previous == Screen::None && screen != Screen::None) {
@@ -5638,6 +5913,9 @@ namespace {
             set_text(g_lighting_doc, "lighting-foot",
                      oot::rt_state::supported()
                          ? "Each part switches on its own; the tools for inspecting a single pass are under Debugging"
+                     : oot::rt_state::needs_d3d12()
+                         ? "Traced lighting runs on Direct3D 12 only for now, and this card is running on Vulkan, "
+                           "so these rows change nothing and the game draws its own lighting and shadows"
                          : "This graphics device cannot trace rays, so these rows change nothing and the game "
                            "draws its own lighting and shadows. It needs a card that supports DirectX Raytracing");
         }
@@ -5774,11 +6052,11 @@ namespace {
             }
         }
         else if (screen == Screen::Files) {
-            // Armed state never survives leaving the screen: coming back to it must not find a
-            // destructive button already half pressed from last time.
+            // Armed state never survives leaving the screen, and only the saves folder's confirm
+            // step keeps the focus where Change was pressed (files_return.h).
             if (previous != Screen::Files) {
-                g_remove_armed = false;
-                g_ffocus = 0;
+                oot::ui::shell::return_to_files(g_remove_armed, g_ffocus, g_fchange,
+                                                std::exchange(g_files_keep_place, false));
             }
             reflect_files();
             // This document shares the launcher's window and has a shorter list than it, so the
@@ -5889,7 +6167,7 @@ namespace {
                 g_splash = SplashState::Fading;
                 g_splash_since = Clock::now();
                 g_splash_doc->SetClass("gone", true);
-                show(Screen::None);   // the launcher, beneath the fading splash
+                show(g_splash_hold.take());   // the launcher, or the page asked for meanwhile, beneath the fading splash
                 launch::request_maximize_launcher();
                 g_splash_doc->PullToFront();
                 say("splash gone");
@@ -5911,14 +6189,26 @@ namespace {
         for (const Command& c : local) {
             switch (c.kind) {
                 case Command::Kind::Open:
+                    if (g_splash == SplashState::Showing) {
+                        g_splash_hold.open(c.screen);
+                        break;
+                    }
                     show(c.screen);
                     break;
 
                 case Command::Kind::Close:
+                    if (g_splash == SplashState::Showing) {
+                        g_splash_hold.close();
+                        break;
+                    }
                     show(Screen::None);
                     break;
 
                 case Command::Kind::Toggle:
+                    if (g_splash == SplashState::Showing) {
+                        g_splash_hold.toggle(c.screen);
+                        break;
+                    }
                     // F1, F2, F3 and the menu key OPEN THE MENU ON THEIR SECTION (phase 96): from
                     // a closed menu, or from another section, they go there; pressed on their own
                     // section they close the menu in the game and go back to Play before it. A
@@ -6004,6 +6294,33 @@ namespace {
                 case Command::Kind::BrowsePath:
                     if (Rml::ElementFormControl* input = browse_input()) {
                         input->SetValue(c.text);
+                    }
+                    break;
+
+                // A folder picked for the saves: nothing changes until the confirm step's Use this
+                // folder, and a folder that cannot be used, or is the one in use, is said at once.
+                case Command::Kind::SavesPlan:
+                    if (!c.saves.to_problem.empty()) {
+                        show_saves_notice("That folder cannot be used", c.saves.to_problem);
+                        break;
+                    }
+                    if (c.saves.same) {
+                        show_saves_notice("That is already your saves folder", utf8(c.saves.to));
+                        break;
+                    }
+                    confirm_saves_move(c.path, c.saves, c.flag);
+                    break;
+
+                case Command::Kind::SavesResult:
+                    show_saves_notice(c.text, c.note);
+                    if (!c.flag) {
+                        g_launch_note.clear();
+                    }
+                    if (g_screen == Screen::Files) {
+                        reflect_files();
+                    }
+                    else if (g_screen == Screen::Launch) {
+                        refresh_rows(Screen::Launch);
                     }
                     break;
             }
@@ -6136,13 +6453,31 @@ namespace {
             // once, against the sentence above, and Right to answer Yes. They move the focus now,
             // No first (the safe answer, never a destructive one by default), and Enter, the pad's
             // A or a click takes the answer.
+            //
+            // A confirmation with a third way out has it above the pair, as wide as both (design
+            // cc2c7ac4): Up reaches it from the pair, Down leaves it for No, the safe answer, and
+            // Left and Right have nothing beside it to go to.
             case Screen::Ask:
-                if (nav == Nav::Left || nav == Nav::Right) {
+                if (nav == Nav::Up && ask_has_alt() && !g_ask_alt) {
+                    g_ask_alt = true;
+                    ask_focus_draw();
+                }
+                else if (nav == Nav::Down && g_ask_alt) {
+                    g_ask_alt = false;
+                    g_ask_yes = false;
+                    ask_focus_draw();
+                }
+                else if ((nav == Nav::Left || nav == Nav::Right) && !g_ask_alt) {
                     g_ask_yes = nav == Nav::Right;
                     ask_focus_draw();
                 }
                 else if (nav == Nav::Accept) {
-                    click_ask(g_ask_yes);
+                    if (g_ask_alt) {
+                        click_ask_alt();
+                    }
+                    else {
+                        click_ask(g_ask_yes);
+                    }
                 }
                 else if (nav == Nav::Back && g_confirm_open) {
                     // Escape and the pad's B decline. The first run questions still refuse Back,
@@ -6165,7 +6500,7 @@ namespace {
                     if (body != nullptr) {
                         const float step = ABOUT_SCROLL_STEP_DP * g_context->GetDensityIndependentPixelRatio();
                         body->ScrollTo(Rml::Vector2f(body->GetScrollLeft(), body->GetScrollTop() + (nav == Nav::Down ? step : -step)),
-                                       list_scroll());
+                                       LIST_SCROLL);
                     }
                 }
                 break;
@@ -6309,6 +6644,63 @@ namespace {
 
 namespace oot::ui::shell {
 
+    // THE FREE CAMERA HOLDS ROW (the owner, 2026-12-03): it reaches its setting and the patch's bit, and
+    // is on Gameplay right under Free camera only while the free camera is on. The fix candidates
+    // folded in the same day are rows no more. No window (--camera-selftest).
+    int camera_selftest() {
+        int failures = 0;
+        const auto expect = [&failures](bool ok, const char* what) {
+            if (!ok) {
+                std::fprintf(stderr, "CAMERA_SELFTEST_FAILED: %s\n", what);
+                ++failures;
+            }
+        };
+        const auto shows = [](Screen screen, const oot::ui::Settings& s, int row) {
+            for (const RowSpec& spec : rows_for(screen, s)) {
+                if (spec.kind == RowKind::Setting && spec.setting == row) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        const int hold = oot::ui::row_index("camerahold");
+        expect(hold >= 0, "Free camera holds is not in the settings table");
+
+        oot::ui::Settings s{};
+        oot::ui::clamp(s);
+        expect(s.free_camera_hold == 0, "Free camera holds does not start on the game's own way");
+        expect((oot::ui::free_camera_bits(s) & 1024u) == 0, "Until an action set the Through actions bit");
+        expect(!shows(Screen::Gameplay, s, hold), "Free camera holds shows while the free camera is off");
+        s.free_camera = 1;
+        const std::vector<RowSpec> gameplay = rows_for(Screen::Gameplay, s);
+        expect(gameplay.size() > 1 && gameplay[0].setting == oot::ui::row_index("camera") && gameplay[1].setting == hold,
+               "Free camera holds is not on Gameplay right under Free camera while it is on");
+        expect(!shows(Screen::Debug, s, hold) && !shows(Screen::Settings, s, hold),
+               "Free camera holds is still on another page");
+        oot::ui::set_row(s, hold, 1);
+        expect(s.free_camera_hold == 1, "the Free camera holds row does not reach its setting");
+        expect((oot::ui::free_camera_bits(s) & 1024u) != 0, "Through actions does not reach the patch");
+        // A scene now always lets go and leaves the camera behind Link (patches/free_camera.c), so the
+        // bits that once chose it are never sent.
+        expect((oot::ui::free_camera_bits(s) & ~0x7FFu) == 0, "a scene candidate's bit still reaches the patch");
+
+        // The fix candidates folded in on 2026-12-03 (the owner: "remove all the obsolete debug
+        // options that were very specific to a fix") are rows no more, so no file or page names them.
+        for (const char* gone : { "resizerefresh", "scalereload", "smoothscroll", "scenecamletgo", "scenecamafter" }) {
+            expect(oot::ui::row_index(gone) < 0, "a folded in candidate is still a settings row");
+        }
+        for (const char* gone : { "lightstone", "glowtest", "experiment", "windowaim", "windowaimfrom", "windowtilt",
+                                  "windowturn", "windowmovex", "windowmovey", "windowmovez" }) {
+            expect(oot::ui::lighting::row_index(gone) < 0, "a folded in lighting candidate is still a lighting row");
+        }
+
+        if (failures != 0) {
+            return 1;
+        }
+        std::printf("CAMERA_SELFTEST_OK\n");
+        return 0;
+    }
+
     // THE ROWS DUMP (the menus plan, phase 95): every rows document's rows, under the defaults and
     // under the choices that bring rows in and take them away, one line a row. Taken before and
     // after a change to how rows are drawn, the two files must be identical. Reads the tables
@@ -6381,12 +6773,15 @@ namespace oot::ui::shell {
         };
         controls_line("controls-top", oot::ui::rows::List::ControlsTop,
                       { controls::device_view(0, "Wireless Controller with a long name", 1, 3) });
-        controls_line("controls-foot-rows", oot::ui::rows::List::ControlsFoot,
-                      { controls::deadzone_view(40, oot::input::DEFAULT_DEADZONE_PERCENT),
-                        controls::gyro_view(41, true), controls::gyro_look_view(42, true),
-                        controls::gyro_sensitivity_view(43, oot::input::DEFAULT_GYRO_SENSITIVITY_PERCENT),
-                        controls::gyro_axes_view(44, oot::input::GYRO_AXES_COUNT - 1),
-                        controls::rumble_view(45, true, false), controls::reset_view(46) });
+        std::vector<oot::ui::rows::Row> foot = {
+            controls::deadzone_view(40, oot::input::DEFAULT_DEADZONE_PERCENT),
+            controls::gyro_view(41, true), controls::gyro_look_view(42, true),
+            controls::gyro_sensitivity_view(43, controls::RowKind::GyroSensitivityX, oot::input::DEFAULT_GYRO_SENSITIVITY_PERCENT),
+            controls::gyro_sensitivity_view(44, controls::RowKind::GyroSensitivityY, oot::input::MAX_GYRO_SENSITIVITY_PERCENT),
+            controls::gyro_axes_view(45, oot::input::GYRO_AXES_COUNT - 1),
+            controls::rumble_view(46, true, false), controls::reset_view(47) };
+        controls::head_foot(foot, true);
+        controls_line("controls-foot-rows", oot::ui::rows::List::ControlsFoot, foot);
         std::fclose(out);
         std::printf("ROWS_JSON_OK %s\n", path.c_str());
         return 0;
@@ -6575,7 +6970,7 @@ namespace oot::ui::shell {
                 // Every document in the context, so one added later is never left out.
                 for (int i = 0; i < g_context->GetNumDocuments(); ++i) {
                     Rml::ElementDocument* doc = g_context->GetDocument(i);
-                    if (doc != nullptr && oot::ui::settings().scale_reload != 0) {
+                    if (doc != nullptr) {
                         doc->ReloadStyleSheet();
                     }
                 }
@@ -6590,11 +6985,10 @@ namespace oot::ui::shell {
 
         // THE PAGE AFTER A RESIZE (the user, 2026-10-13: "changing window size makes all options
         // disappear until i begin moving around the menu again"): refreshed and its focus put back
-        // in view, which is what a move did that brought them back. A Debugging toggle while it is
-        // a candidate (ui_settings.h).
+        // in view, which is what a move did that brought them back.
         if (g_resized) {
             g_resized = false;
-            if (oot::ui::settings().resize_refresh != 0 && g_screen != Screen::None && g_screen != Screen::Ask) {
+            if (g_screen != Screen::None && g_screen != Screen::Ask) {
                 refresh_after_resize();
             }
         }
@@ -6630,7 +7024,12 @@ namespace oot::ui::shell {
             hide_now(g_shell_doc);
             hide_now(g_launch_doc);
             frame_show();
-            show_hint();
+            if (g_hint_visible && g_saves_notice) {
+                g_hint_waiting = true;
+            }
+            else {
+                show_hint();
+            }
         }
         if (g_game_started) {
             poll_frame();
@@ -6792,6 +7191,22 @@ namespace oot::ui::shell {
     void post_browse_path(const std::string& utf8) {
         Command c{ Command::Kind::BrowsePath };
         c.text = utf8;
+        post(c);
+    }
+
+    void post_saves_plan(const std::filesystem::path& picked, const oot::places::SavesMove& move, bool then_play) {
+        Command c{ Command::Kind::SavesPlan };
+        c.path = picked;
+        c.saves = move;
+        c.flag = then_play;
+        post(c);
+    }
+
+    void post_saves_result(bool moved, const std::string& said, const std::string& note) {
+        Command c{ Command::Kind::SavesResult };
+        c.flag = moved;
+        c.text = said;
+        c.note = note;
         post(c);
     }
 
