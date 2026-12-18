@@ -1,9 +1,9 @@
 // The page's stand-ins for the parts of the program a browser has no use for, or no way to do: the crash handler
 // (Windows' exception filter), the installer's shortcuts and registry entries, the update check (WinHTTP, and a page
 // is updated by publishing it), the signature check (WinVerifyTrust), the video recorder (Media Foundation), and the
-// window's caption buttons as Windows' own with Always on top (Win32 and the desktop window manager: on a page the
-// window is the canvas, which the page sizes and the browser frames). Each answers as the desktop program does when
-// the thing is off or absent, so the code that calls it runs unchanged.
+// window's caption buttons as Windows' own, Always on top and taking the focus (Win32 and the desktop window manager:
+// on a page the window is the canvas, which the page sizes and the browser frames). Each answers as the desktop program
+// does when the thing is off or absent, so the code that calls it runs unchanged.
 // Built only by web/page.cmake, in place of crash_handler.cpp, install.cpp, updates.cpp, signature.cpp, video.cpp and
 // caption.cpp.
 #include <cstddef>
@@ -28,6 +28,9 @@ namespace oot::caption {
     Button pressed() { return Button::None; }
     bool maximized() { return false; }
     void set_topmost(bool) {}
+    // A page can't bring its tab forward or focus it: the browser gives the keys and the pads to the tab the player
+    // clicked Play in, and Reset loads that same tab again (web/reset.cpp).
+    bool take_focus() { return false; }
     Button button_at(int x, int y, const Rect (&rects)[3]) {
         static constexpr Button ORDER[3] = { Button::Minimize, Button::Maximize, Button::Close };
         for (int i = 0; i < 3; ++i) {

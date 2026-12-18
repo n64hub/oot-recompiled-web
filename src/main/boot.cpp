@@ -96,6 +96,9 @@ namespace {
     // game's 16-bit frames at its own rate to that. g_audio_device stays 0 there: g_web_stream says the output is open.
     SDL_AudioStream* g_web_stream = nullptr;
     uint32_t g_web_rate = 0;
+    // A save state put back drops the sound not yet played (clear_queued_sound), which on a page is what the stream
+    // still holds, dropped by the game's audio thread, the stream's only user, as it queues next.
+    std::atomic<bool> g_web_clear{ false };
 #endif
     // The window's client size, kept by the thread that pumps its messages so the game thread
     // can read it without touching the window (post-parity phase 43, the wide transitions).
@@ -246,6 +249,9 @@ namespace {
         }
 
 #ifdef __EMSCRIPTEN__
+        if (g_web_clear.exchange(false, std::memory_order_acq_rel)) {
+            SDL_AudioStreamClear(g_web_stream);
+        }
         SDL_AudioStreamPut(g_web_stream, audio_data, static_cast<int>(sample_count * sizeof(int16_t)));
         float converted[4096];
         int got;
@@ -753,9 +759,16 @@ namespace {
                     // The game itself never reads it.
                     oot::ui::shell::post_mouse_move(ev.motion.x, ev.motion.y);
                     {
+#ifdef __EMSCRIPTEN__
+                        // A page's canvas never moves under the pointer, so the event's own place, in the
+                        // canvas, tells a move as well as a place on the screen would.
+                        const int screen_x = ev.motion.x;
+                        const int screen_y = ev.motion.y;
+#else
                         int screen_x = 0;
                         int screen_y = 0;
                         SDL_GetGlobalMouseState(&screen_x, &screen_y);
+#endif
                         if (g_pointer_moves.moved(screen_x, screen_y)) {
                             oot::ui::input::mouse();
                         }
@@ -1045,6 +1058,10 @@ void oot::boot::window_size(int& width, int& height) {
 }
 
 void oot::boot::clear_queued_sound() {
+#ifdef __EMSCRIPTEN__
+    // What the page's output (n64recomp_browser::audio) already holds, a retrace or two usually, can't be dropped and plays.
+    g_web_clear.store(true, std::memory_order_release);
+#endif
     if (g_audio_device != 0) {
         SDL_ClearQueuedAudio(g_audio_device);
     }

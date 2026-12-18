@@ -4,7 +4,9 @@
 
 #include <miniz/miniz.h>
 
+#ifdef _WIN32
 #include <windows.h>
+#endif
 
 #include <array>
 #include <cstddef>
@@ -68,6 +70,10 @@ namespace oot::savestate::file {
         Identity read_identity() {
             Identity id;
             id.rom_hash = oot::game_entry().rom_hash;
+#ifdef __EMSCRIPTEN__
+            // A page has no program file to read: its size and CRC32 are only ever logged, so they stay 0.
+            return id;
+#else
             std::array<wchar_t, 4096> buffer{};
             const DWORD length = GetModuleFileNameW(nullptr, buffer.data(), static_cast<DWORD>(buffer.size()));
             if (length == 0 || length >= buffer.size()) {
@@ -94,6 +100,7 @@ namespace oot::savestate::file {
             std::fprintf(stderr, "[savestate] this build is %llu bytes, CRC %08X\n",
                          static_cast<unsigned long long>(id.program_size), id.program_crc);
             return id;
+#endif
         }
 
         bool refuse(std::string& why, const char* text) {

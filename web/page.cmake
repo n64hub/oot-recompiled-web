@@ -7,9 +7,10 @@
 # - RT64 is the pinned submodule with N64Recomp-browser's web support patched in. rt64-patches/ (the ray tracing path,
 #   the video recorder's picture) is D3D12 work and stays out, so the two calls into it are left out on a page.
 # - The parts a browser has no use for or no way to do (the crash handler, the installer, the update check, the
-#   signature check, the video recorder, the window's caption buttons as Windows' own and Always on top) are
-#   web/stubs.cpp, which answers as each does when it is off.
+#   signature check, the video recorder, the window's caption buttons as Windows' own, Always on top and taking the
+#   focus after Play or Reset) are web/stubs.cpp, which answers as each does when it is off.
 # - Reset reloads the page straight into the game (web/reset.cpp), where the desktop program starts itself again.
+# - Save states are written beside the slots' moments in HOME, which the browser's storage keeps, as the moments are.
 # - The interface shaders are WGSL, made from src/ui/shaders/ui.hlsl by dxc and naga as RT64's own are.
 # - The ROM comes from the browser's file picker (lib/N64Recomp-browser/frontend/file_picker.h) and is kept in the
 #   browser's storage (src/main/places.cpp, launch.cpp).
@@ -153,6 +154,15 @@ add_custom_command(
     DEPENDS "${CMAKE_SOURCE_DIR}/patches/patches.bin" "${CMAKE_SOURCE_DIR}/tools/embed_binary.py"
     COMMENT "Embedding the patch binary")
 
+# The patch layout, every patch function's and value's name, kind, address and size read out of the patch ELF, which a
+# save state carries into another build's patch memory with (src/game/patch_layout.h), as the desktop build writes it.
+add_custom_command(
+    OUTPUT "${CMAKE_BINARY_DIR}/generated/patch_layout_generated.h"
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/patch_layout.py"
+            "${CMAKE_SOURCE_DIR}/patches/patches.elf" "${CMAKE_BINARY_DIR}/generated/patch_layout_generated.h"
+    DEPENDS "${CMAKE_SOURCE_DIR}/patches/patches.elf" "${CMAKE_SOURCE_DIR}/tools/patch_layout.py"
+    COMMENT "Writing the patch layout")
+
 # The desktop build's sources, with web/stubs.cpp in place of crash_handler.cpp, install.cpp, updates.cpp,
 # signature.cpp, video.cpp and caption.cpp, web/reset.cpp in place of reset.cpp, and web/survey.cpp.
 add_executable(OoTRecompiled
@@ -194,9 +204,11 @@ add_executable(OoTRecompiled
     src/ui/ui_settings.cpp
     src/ui/ui_lighting.cpp
     src/ui/ui_controls.cpp
+    src/ui/ui_controls_tabs.cpp
     src/ui/ui_warps.cpp
     src/main/launch.cpp
     src/main/rom_source.cpp
+    src/main/focus_claim.cpp
     src/main/gyro.cpp
     src/main/places.cpp
     src/main/recorder.cpp
@@ -208,6 +220,10 @@ add_executable(OoTRecompiled
     src/main/microphone.cpp
     src/main/shots.cpp
     src/game/moments.cpp
+    src/game/savestate.cpp
+    src/game/savestate_file.cpp
+    src/game/patch_layout.cpp
+    "${CMAKE_BINARY_DIR}/generated/patch_layout_generated.h"
     src/game/warp_places.cpp
     src/ui/ui_system.cpp
     ${UI_WGSL_SOURCES}

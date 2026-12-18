@@ -5,9 +5,11 @@
 // The old page closes the way the desktop copy does, so with Save on quit on it keeps a moment first: what calls
 // relaunch_if_armed is the quit that waited for it (boot.cpp's update_gfx), or Reset itself when no moment is wanted
 // (launch.cpp). Before the load, HOME is written back to the browser's storage (FS.syncfs, as
-// lib/N64Recomp-browser/frontend/persistent_home.js does every two seconds), so the moment and the game's own save
-// are there for the new load. Both are files of under 1 MB, which that write back stores in its own transaction, so
-// its callback means they are stored.
+// lib/N64Recomp-browser/frontend/persistent_home.js does every two seconds), so the moment, its save state and the
+// game's own save are there for the new load. A file of under 1 MB (the moment, the save) is stored by that write
+// back's own transaction, so its callback means it is stored; one of 1 MB or more (a save state) persistent_home.js
+// hands to a worker, which stores it after the callback and dies with the page. So the page loads again once
+// IndexedDB holds each such file as new as HOME's, or after ten seconds.
 //
 // The new load learns it came from a reset by a flag in the tab's sessionStorage, read and cleared once (previous_id):
 // it skips the launcher and Resume on start for that one start, as --reset-from does, if the ROM is still stored.
@@ -51,7 +53,38 @@ namespace oot::reset {
             }
             FS.syncfs(false, (error) => {
                 if (error) console.error("Reset: the saved files were not all written back", error);
-                location.reload();
+                const deadline = Date.now() + 10000;
+                const stamp = (entry) => entry ? +entry["timestamp"] : -Infinity;
+                const large = (path) => {
+                    try {
+                        const stat = FS.stat(path);
+                        return FS.isFile(stat.mode) && stat.size >= (1 << 20);
+                    } catch (e) {
+                        return false;
+                    }
+                };
+                const check = () => {
+                    let mount = null;
+                    try {
+                        mount = FS.lookupPath("/home/web_user").node.mount;
+                    } catch (e) {
+                    }
+                    if (!mount) return location.reload();
+                    IDBFS.getLocalSet(mount, (localError, local) => {
+                        if (localError) return location.reload();
+                        IDBFS.getRemoteSet(mount, (remoteError, remote) => {
+                            const behind = !remoteError && Object.keys(local.entries).some(
+                                (path) => large(path) && stamp(remote.entries[path]) < stamp(local.entries[path]));
+                            if (behind && Date.now() < deadline) {
+                                setTimeout(check, 100);
+                            } else {
+                                if (behind) console.warn("Reset: a large saved file was still being stored");
+                                location.reload();
+                            }
+                        });
+                    });
+                };
+                check();
             });
         });
         return true;
