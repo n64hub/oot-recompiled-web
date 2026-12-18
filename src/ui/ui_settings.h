@@ -291,6 +291,16 @@ namespace oot::ui {
         // ratio) and the launcher's window with it. Automatic follows the window: see
         // interface_scale below.
         int interface_size = 0;
+        // Z AGAIN RELEASES (the owner's report of 2026-12-16, confirmed 2026-12-17): 1 a second Z press
+        // in Switch targeting lets the lock go and no next target is marked while one is held
+        // (patches/lock_on_release.c); 0 the game's rule, where the press moves the lock to the marked
+        // actor. A Gameplay row under Aiming, on by default as the owner tested it.
+        int z_release = 1;
+        // TAP TAKES THE ITEM OUT (the owner, 2026-12-16): 1 a tap of the bow's, slingshot's, a hookshot's or
+        // the boomerang's button only takes it out, and the button held pulls back as the game made it
+        // (patches/item_ready.c); 0, the game's way, uses it as it arrives. Confirmed in play the same
+        // day and made a Gameplay row, off by default so the released behavior stays the default.
+        int item_ready = 0;
 
         bool operator==(const Settings& other) const;
         bool operator!=(const Settings& other) const { return !(*this == other); }

@@ -61,4 +61,13 @@ symbols = [
     # lw $t6, 0x6734($t6)`, the pointer its first stick read goes through (`lb $t7, 0x15($t6)`,
     # rel.stick_y), relocated at the overlay's own offset 0x26574, in its bss past the section.
     { name = "sControlInput", vram = 0x80856734 },
+    # z_player.c `sUseHeldItem` and `sHeldItemButtonIsHeldDown` (s32 each) and the table
+    # `sItemActionUpdateFuncs`, shared with Player_UpperAction_ChangeHeldItem, which
+    # patches/item_ready.c reproduces (2026-12-16). Read from the recompiled function: `lui $v1,
+    # 0x8085; addiu $v1, $v1, 0x14D4` (the overlay's offset 0x21314) then `lw $v0, 0x0($v1)` for the
+    # first; `sw $t0, 0x14D8($at)` for the second; `lw $a1, 0x1D9C($a1)` indexed by the held item
+    # action for the table.
+    { name = "sUseHeldItem", vram = 0x808514D4 },
+    { name = "sHeldItemButtonIsHeldDown", vram = 0x808514D8 },
+    { name = "sItemActionUpdateFuncs", vram = 0x80851D9C },
 ]

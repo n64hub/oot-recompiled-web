@@ -679,6 +679,22 @@ namespace oot::input {
         return moved;
     }
 
+    std::vector<BindingSlot> give_back(InputBindings& map, const Field& old_field, const std::vector<BindingSlot>& taken) {
+        std::vector<BindingSlot> given;
+        if (old_field.kind == FieldKind::None) {
+            return given;
+        }
+        for (const BindingSlot& t : taken) {
+            Field& at = map[static_cast<size_t>(t.input)][static_cast<size_t>(t.slot)];
+            if (at.kind != FieldKind::None || !clashes(map, t.input, t.slot, old_field).empty()) {
+                continue;
+            }
+            at = old_field;
+            given.push_back(t);
+        }
+        return given;
+    }
+
     int selftest(const std::string& temp_path) {
         // A file with every kind of value, and garbage where a person could put it.
         {
@@ -804,6 +820,31 @@ namespace oot::input {
             if (fresh_pad[static_cast<size_t>(GameInput::L)][0] != button_field(SDL_CONTROLLER_BUTTON_LEFTSHOULDER) ||
                 fresh_pad[static_cast<size_t>(GameInput::CLeft)][1] != button_field(SDL_CONTROLLER_BUTTON_DPAD_LEFT)) {
                 return fail("L is not on the left bumper or C left's second is not the D-pad left");
+            }
+
+            // MOVED AND GIVEN BACK (2026-12-16): Cross bound to quick load leaves A and the photo shot;
+            // quick load moved on to Share, Cross goes back to both. A slot filled since keeps what it has.
+            {
+                InputBindings map;
+                controller_defaults(map);
+                const Field cross = button_field(SDL_CONTROLLER_BUTTON_A);
+                const Field share = button_field(SDL_CONTROLLER_BUTTON_BACK);
+                const std::vector<BindingSlot> taken = bind_moving(map, false, GameInput::QuickLoad, 0, cross);
+                if (map[static_cast<size_t>(GameInput::A)][0].kind != FieldKind::None) {
+                    return fail("binding Cross to quick load did not take it off A");
+                }
+                bind_moving(map, false, GameInput::QuickLoad, 0, share);
+                const std::vector<BindingSlot> given = give_back(map, cross, taken);
+                if (map[static_cast<size_t>(GameInput::A)][0] != cross || given.size() != taken.size()) {
+                    return fail("moving quick load off Cross did not give Cross back to A");
+                }
+                const std::vector<BindingSlot> again = bind_moving(map, false, GameInput::QuickLoad, 0, cross);
+                map[static_cast<size_t>(GameInput::A)][0] = button_field(SDL_CONTROLLER_BUTTON_X);
+                bind_moving(map, false, GameInput::QuickLoad, 0, share);
+                give_back(map, cross, again);
+                if (map[static_cast<size_t>(GameInput::A)][0] != button_field(SDL_CONTROLLER_BUTTON_X)) {
+                    return fail("a slot bound again since was overwritten when Cross was given back");
+                }
             }
 
             InputBindings keys;

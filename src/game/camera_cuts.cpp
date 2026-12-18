@@ -179,4 +179,8 @@ namespace oot::camera_cuts {
         return is_smooth;
     }
 
+    void forget() {
+        g_have_prev = false;
+    }
+
 } // namespace oot::camera_cuts

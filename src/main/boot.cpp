@@ -10,6 +10,7 @@
 // microcodes this game uses. The settings UI and the proper input binding arrive at Phase 24.
 
 #include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -50,7 +51,9 @@
 #include "main/screenshots.h"
 #include "main/updates.h"
 #include "game/moments.h"
+#include "game/savestate.h"
 #include "main/caption.h"
+#include "main/focus_claim.h"
 #include "main/input.h"
 #include "main/input_bindings.h"
 #include "main/launch.h"
@@ -106,6 +109,17 @@ namespace {
     bool g_play_now = false;
     // A direct start's window mode, held until its window is shown (run, below).
     bool g_mode_held_until_shown = false;
+    // The pointer's place on the screen, so a window moving under it is not taken for the mouse,
+    // and whether it is shown (ui_input_core.h, pointer_shown).
+    oot::ui::input::PointerMoves g_pointer_moves;
+    bool g_pointer_shown = true;
+    // This start came from Reset (--reset-from): its window takes the focus as it settles.
+    bool g_reset_start = false;
+    oot::launch::FocusClaim g_focus_claim;
+
+    double seconds_now() {
+        return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    }
     bool g_open_files = false;
 
     std::atomic<int> g_window_width{ 0 };
@@ -738,7 +752,14 @@ namespace {
                     // the game window's own header, which shows when the pointer is at the top.
                     // The game itself never reads it.
                     oot::ui::shell::post_mouse_move(ev.motion.x, ev.motion.y);
-                    oot::ui::input::mouse();
+                    {
+                        int screen_x = 0;
+                        int screen_y = 0;
+                        SDL_GetGlobalMouseState(&screen_x, &screen_y);
+                        if (g_pointer_moves.moved(screen_x, screen_y)) {
+                            oot::ui::input::mouse();
+                        }
+                    }
                     break;
 
                 case SDL_MOUSEBUTTONDOWN:
@@ -754,6 +775,7 @@ namespace {
                 case SDL_MOUSEWHEEL:
                     // SDL's y grows away from the user; RmlUi's delta grows down the page.
                     oot::ui::shell::post_mouse_wheel(-static_cast<float>(ev.wheel.y));
+                    oot::ui::input::mouse();
                     break;
 
                 case SDL_KEYDOWN:
@@ -852,16 +874,36 @@ namespace {
         }
         // The interface's input stream: every pad and the keyboard, repeats, the last device.
         oot::ui::input::pump();
+        // The pointer hides while a pad is in use and comes back with the keyboard or the mouse.
+        if (const bool shown = oot::ui::input::pointer_shown(oot::ui::input::last_device()); shown != g_pointer_shown) {
+            SDL_ShowCursor(shown ? SDL_ENABLE : SDL_DISABLE);
+            g_pointer_shown = shown;
+        }
         // The launcher's requests: a ROM to validate, Play, Quit, Minimize. Main thread, like
         // the runtime. The tick that starts the game gives the window its game shape and lets
         // the settings' window mode through.
         if (oot::launch::tick()) {
             oot::launch::shape_for_game();
             oot::ui::hold_window_mode(false);
+            g_focus_claim.arm(seconds_now());   // the person's own Play
         }
         if (g_mode_held_until_shown && oot::launch::window_shown()) {
             g_mode_held_until_shown = false;
             oot::ui::hold_window_mode(false);
+            if (g_reset_start) {
+                g_focus_claim.arm(seconds_now());   // the person's own Reset, in the copy before this one
+            }
+        }
+        // THE WINDOW TAKES THE FOCUS ONCE IT HAS SETTLED, after that Play or Reset (focus_claim.h).
+        if (g_focus_claim.armed()) {
+            const bool settled = oot::launch::window_shown() &&
+                                 oot::renderer::window_mode_applied() == (oot::ui::settings().window_mode == 1 ? 1 : 0);
+            const bool focused = (SDL_GetWindowFlags(g_window) & SDL_WINDOW_INPUT_FOCUS) != 0;
+            if (g_focus_claim.step(seconds_now(), settled, focused)) {
+                const bool took = oot::caption::take_focus();
+                std::fprintf(stderr, "[launch] the game's window %s the focus after %s\n", took ? "took" : "could not take",
+                             g_reset_start ? "Reset" : "Play");
+            }
         }
         // Whether the window is fullscreen right now, for the frame: no edge to draw there.
         // SDL's flag for the mode SDL set, or the window covering its display for the mode the
@@ -1000,6 +1042,12 @@ namespace {
 void oot::boot::window_size(int& width, int& height) {
     width = g_window_width.load(std::memory_order_relaxed);
     height = g_window_height.load(std::memory_order_relaxed);
+}
+
+void oot::boot::clear_queued_sound() {
+    if (g_audio_device != 0) {
+        SDL_ClearQueuedAudio(g_audio_device);
+    }
 }
 
 void oot::boot::run(SDL_Window* window,
@@ -1337,6 +1385,7 @@ void oot::boot::run(SDL_Window* window,
         else if (arg == "--reset-from" && i + 1 < argc) {
             ++i;
             g_play_now = true;
+            g_reset_start = true;
             oot::moments::skip_resume_on_start();
         }
         // Windows runs this when somebody picks Uninstall in its installed apps list, and the
@@ -1352,10 +1401,10 @@ void oot::boot::run(SDL_Window* window,
             // file full of every kind of value, garbage included, reads back clamped, round trips,
             // and a missing file is the defaults. The scratch file is written beside the
             // executable and removed. Then the stick's rest and the hold after a menu, on made up
-            // readings (main/input.h). Then the Controls page's heading after the bindings.
+            // readings (main/input.h). Then the Controls page's tabs and the rows each one shows.
             const int bindings = oot::input::selftest((oot::launch::executable_directory() / "controls.selftest.txt").string());
             const int stick = (bindings != 0) ? bindings : oot::input::devices::stick_selftest();
-            const int verdict = (stick != 0) ? stick : oot::ui::controls::foot_selftest();
+            const int verdict = (stick != 0) ? stick : oot::ui::controls::tabs_selftest();
             if (verdict == 0) {
                 std::printf("CONTROLS_SELFTEST_OK\n");
             }
@@ -1370,6 +1419,16 @@ void oot::boot::run(SDL_Window* window,
             }
             std::exit(verdict);
         }
+        else if (arg == "--savestate-selftest") {
+            // Save states (game/savestate.h): the match test, the registers put back and the state
+            // file's round trip and refusals, in a scratch folder under the system's temporary folder.
+            std::exit(oot::savestate::selftest());
+        }
+        else if (arg == "--savestate-check" && i + 1 < argc) {
+            // One state file read as a load reads it, and whether this build can carry it, with no
+            // window and no game: for a state an upgrade or another build wrote.
+            std::exit(oot::savestate::check_file(argv[++i]));
+        }
         else if (arg == "--moments-selftest") {
             // The saved moments' slot table and the moves into and out of the reserved, on
             // placeholder files in a scratch folder under the system's temporary folder (moments.h).
@@ -1383,6 +1442,10 @@ void oot::boot::run(SDL_Window* window,
         else if (arg == "--rom-details-selftest") {
             // The header reader the launcher's ROM row shows (rom_source.h), on made-up headers.
             std::exit(oot::rom::details_selftest());
+        }
+        else if (arg == "--focus-claim-selftest") {
+            // When the game's window takes the focus after Play or Reset (focus_claim.h).
+            std::exit(oot::launch::focus_claim_selftest());
         }
         else if (arg == "--reset-selftest") {
             // Reset's flag, its command and its wait on a real copy of this program (reset.h).
@@ -1442,6 +1505,10 @@ void oot::boot::run(SDL_Window* window,
         else if (arg == "--camera-selftest") {
             // The Free camera holds row and the scene candidates, from the tables alone, no window.
             std::exit(oot::ui::shell::camera_selftest());
+        }
+        else if (arg == "--candidate-fixes-selftest") {
+            // The Debugging menu's candidate fixes, from the tables alone, no window.
+            std::exit(oot::ui::shell::candidate_fixes_selftest());
         }
         else if (arg == "--ui-rows-json" && i + 1 < argc) {
             // Every rows page's real rows, for ui_navcheck --rows, which lays them out at every

@@ -42,6 +42,8 @@ namespace oot::ui::input {
                 case Action::Default:     oot::ui::shell::post_nav(Nav::Default); break;
                 case Action::SectionPrev: oot::ui::shell::post_nav(Nav::SectionPrev); break;
                 case Action::SectionNext: oot::ui::shell::post_nav(Nav::SectionNext); break;
+                case Action::TabPrev:     oot::ui::shell::post_nav(Nav::TabPrev); break;
+                case Action::TabNext:     oot::ui::shell::post_nav(Nav::TabNext); break;
             }
         }
 
@@ -77,10 +79,12 @@ namespace oot::ui::input {
                 case SDL_SCANCODE_DELETE:
                 case SDL_SCANCODE_BACKSPACE: return bit(Action::Clear);
                 case SDL_SCANCODE_R:        return bit(Action::Default);
-                case SDL_SCANCODE_Q:
-                case SDL_SCANCODE_PAGEUP:   return bit(Action::SectionPrev);
-                case SDL_SCANCODE_E:
-                case SDL_SCANCODE_PAGEDOWN: return bit(Action::SectionNext);
+                case SDL_SCANCODE_Q:        return bit(Action::SectionPrev);
+                case SDL_SCANCODE_E:        return bit(Action::SectionNext);
+                // The Controls page's tabs (2026-12-17), shown on its strip as PgUp and PgDn
+                // (prompts.cpp); they turned the dial beside Q and E before.
+                case SDL_SCANCODE_PAGEUP:   return bit(Action::TabPrev);
+                case SDL_SCANCODE_PAGEDOWN: return bit(Action::TabNext);
                 default:                    return 0;
             }
         }

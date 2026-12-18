@@ -222,6 +222,13 @@ function Publish-SiteData {
         Write-Output "RELEASE_FAIL the site's roadmap did not generate"
         exit 1
     }
+    # The author's named recommendations must win over this machine's settings before any are staged.
+    $checked = & python (Join-Path $PSScriptRoot "settings_doc.py") --selftest 2>&1
+    if ($LASTEXITCODE -ne 0) {
+        Write-Output ($checked -join "`n")
+        Write-Output "RELEASE_FAIL the site's settings reference failed its self-test"
+        exit 1
+    }
     $made = & python (Join-Path $PSScriptRoot "settings_doc.py") --out $settings 2>&1
     if (($LASTEXITCODE -ne 0) -or -not (Test-Path $settings)) {
         Write-Output ($made -join "`n")

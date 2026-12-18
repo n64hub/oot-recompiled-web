@@ -16,6 +16,7 @@
 // A patch REPLACES its function, so anything dropped here would simply stop happening.
 
 #include "patches.h"
+#include "moments.h"
 
 #include "libc64/math64.h"
 #include "array_count.h"
@@ -172,7 +173,9 @@ RECOMP_PATCH void func_80031C3C(ActorContext* actorCtx, PlayState* play) {
     // registry should already be empty; the reset prints its counters, which is how a leak shows.
     recomp_actor_reset();
 
-    Play_SaveSceneFlags(play);
+    // @recomp The second addition (2026-12-16): the game's Play_SaveSceneFlags, unless a moment
+    // loaded in play is leaving this scene, whose record in the save is already the moment's.
+    Moment_SaveSceneFlagsOnExit(play);
     func_80030488(play);
     ActorOverlayTable_Cleanup();
 }

@@ -2,8 +2,9 @@
  * the design decision (.scaffold/menus/design/decision/, C Medallion, with its ADDENDUM):
  *
  *   launcher  the launcher's own window: the head, the dial, the page, the prompts, full width
- *   left      the panel docked against the left edge, its right edge cut on a slant into the
- *             picture with the gold lit line (cut.rcss)
+ *   left      the panel docked against the left edge, a straight gold line where it meets the
+ *             picture (the owner, 2026-12-17: a slant kept the head and the ground's pattern from
+ *             reaching the panel's edge)
  *   right     the same panel mirrored against the right edge
  *   center    the Ledger with medallions: a rail of every section down the left of a centered
  *             panel over a scrim, the page beside it
@@ -78,10 +79,18 @@ body.shell
 	border: var(--rule) var(--color-line);
 }
 
+/* The picture moves aside by the whole panel (ui_shell.cpp, apply_picture_inset), so this line is
+ * where the two meet. */
+.left .sh-panel
+{
+	border-right: var(--edge-lit) var(--color-gold);
+}
+
 .right .sh-panel
 {
 	left: auto;
 	right: 0;
+	border-left: var(--edge-lit) var(--color-gold);
 }
 
 .center .sh-panel
@@ -95,40 +104,15 @@ body.shell
 	border: var(--rule) var(--color-line);
 }
 
-/* The ground stops where the cut begins, so the slant is the panel's own edge. */
 .sh-ground
 {
 	position: absolute;
 	left: 0;
 	top: 0;
 	bottom: 0;
-	right: var(--cut-edge-width);
+	right: 0;
 	background-color: var(--color-slate);
 	overflow: hidden;
-}
-
-.right .sh-ground
-{
-	right: 0;
-	left: var(--cut-edge-width);
-}
-
-.launcher .sh-ground,
-.center .sh-ground
-{
-	right: 0;
-}
-
-.sh-cut,
-.sh-cut-mirror
-{
-	display: none;
-}
-
-.left .sh-cut,
-.right .sh-cut-mirror
-{
-	display: block;
 }
 
 /* ------------------------------------------------------------------------------------------
@@ -140,7 +124,6 @@ body.shell
 	position: relative;
 	flex-shrink: 0;
 	height: var(--mast-height-docked);
-	margin-right: var(--cut-edge-width);
 	display: flex;
 	align-items: center;
 	/* Docked, the logo is centered (2026-10-13); the launcher and the rail keep it at the left. */
@@ -149,16 +132,9 @@ body.shell
 	border-bottom: var(--rule) var(--color-line);
 }
 
-.right .sh-mast
-{
-	margin-right: 0;
-	margin-left: var(--cut-edge-width);
-}
-
 .launcher .sh-mast
 {
 	height: var(--mast-height);
-	margin-right: 0;
 	justify-content: space-between;
 	padding-left: var(--space-6);
 	align-items: stretch;
@@ -308,21 +284,13 @@ body.shell
 	position: relative;
 	flex-shrink: 0;
 	height: var(--shell-dial-height-docked);
-	margin-right: var(--cut-edge-width);
 	background-color: var(--color-slate-deep);
 	border-bottom: var(--rule) var(--color-line);
-}
-
-.right .sh-dial
-{
-	margin-right: 0;
-	margin-left: var(--cut-edge-width);
 }
 
 .launcher .sh-dial
 {
 	height: var(--shell-dial-height);
-	margin-right: 0;
 }
 
 .sec
@@ -489,13 +457,7 @@ body.shell
 .sh-host
 {
 	flex: 1 1 auto;
-	margin: var(--host-top) var(--host-side-cut) var(--host-bottom) var(--host-side-docked);
-}
-
-.right .sh-host
-{
-	margin-left: var(--host-side-cut);
-	margin-right: var(--host-side-docked);
+	margin: var(--host-top) var(--host-side-docked) var(--host-bottom) var(--host-side-docked);
 }
 
 .launcher .sh-host
@@ -525,7 +487,6 @@ body.shell
 	flex-shrink: 0;
 	/* A narrow panel takes a second line rather than pressing the prompts into each other. */
 	min-height: var(--prompts-height);
-	margin-right: var(--cut-edge-width);
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
@@ -537,16 +498,8 @@ body.shell
 	color: var(--color-dim);
 }
 
-.right .sh-prompts
-{
-	margin-right: 0;
-	margin-left: var(--cut-edge-width);
-	padding-left: var(--space-8);
-}
-
 .launcher .sh-prompts
 {
-	margin-right: 0;
 	padding-left: var(--space-6);
 }
 

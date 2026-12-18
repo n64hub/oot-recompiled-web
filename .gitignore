@@ -10,6 +10,10 @@ patches/*.elf
 patches/*.bin
 patches/*.map
 patches/*.o
+# A save state holds the game's whole memory, its code and data from the ROM among it, so it is the
+# ROM's class (.scaffold/savestates/security/pre-app.md). A moment is a player's save, never ours.
+*.state
+*.moment
 
 # Read-only upstream clones (they have their own .git)
 upstream/

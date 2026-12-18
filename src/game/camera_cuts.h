@@ -43,4 +43,9 @@ namespace oot::camera_cuts {
     };
     Counts counts();
 
+    // The next view has nothing to compare with, so it is a cut: called as a save state is put back
+    // (game/savestate.cpp), so the renderer does not blend the restored frame with the one before it.
+    // On the game's graphics thread, as smooth is.
+    void forget();
+
 } // namespace oot::camera_cuts

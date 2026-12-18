@@ -56,6 +56,12 @@ namespace oot::reset {
             std::fprintf(stderr, "[reset] the program would not start again (error %lu)\n", GetLastError());
             return false;
         }
+        // The new copy opens its window seconds from now, after this one has gone, and Windows lets a
+        // program come forward only while it is the one the person just used. This copy still is
+        // (they clicked Reset in it), so it hands that leave on (main/focus_claim.h).
+        if (!AllowSetForegroundWindow(process.dwProcessId)) {
+            std::fprintf(stderr, "[reset] the new copy was not given leave to come forward (error %lu)\n", GetLastError());
+        }
         CloseHandle(process.hThread);
         CloseHandle(process.hProcess);
         std::fprintf(stderr, "[reset] started again; this copy is closing\n");

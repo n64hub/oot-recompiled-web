@@ -235,6 +235,10 @@ namespace oot {
         // The inset last set, for a picture of the window drawn again at a size of its own, which
         // puts the game's picture where the window has it (ui_render.cpp). Any thread.
         void picture_inset(int& left, int& right);
+        // The window mode the renderer last put the window in: 1 fullscreen, 0 windowed, -1 before
+        // it has put it in either. The window has settled once this is its settings' mode
+        // (main/focus_claim.h). Any thread.
+        int window_mode_applied();
 
         // The texture pack the person chose, or an empty path for none (2026-09-30). RT64 does
         // the whole job: it reads the pack's own rt64.json and swaps a texture by its hash as

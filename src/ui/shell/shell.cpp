@@ -40,11 +40,9 @@ namespace oot::ui::menu {
         std::vector<Section> out;
         if (mode_ == Mode::Launcher) out.push_back(Section::Play);
         for (Section s : { Section::Settings, Section::Graphics, Section::Gameplay, Section::Hud, Section::Controls,
-                           Section::Capture, Section::Moments }) {
+                           Section::Capture, Section::Moments, Section::Debugging, Section::About }) {
             out.push_back(s);
         }
-        if (mode_ == Mode::Game && debugging_) out.push_back(Section::Debugging);
-        out.push_back(Section::About);
         return out;
     }
 
@@ -109,12 +107,6 @@ namespace oot::ui::menu {
         return BackResult::Nothing;
     }
 
-    void Router::unlock_debugging() {
-        if (mode_ != Mode::Game) return;
-        debugging_ = true;
-        open_on(Section::Debugging);
-    }
-
     // -------------------------------------------------------------------------------------------
     // The rules, checked
     // -------------------------------------------------------------------------------------------
@@ -130,8 +122,8 @@ namespace oot::ui::menu {
         {
             Router r(Mode::Launcher);
             const std::vector<S> want = { S::Play, S::Settings, S::Graphics, S::Gameplay, S::Hud, S::Controls, S::Capture,
-                                          S::Moments, S::About };
-            check(r.sections() == want, "the launcher's dial: Play, Settings, Graphics, Gameplay, HUD, Controls, Capture, Moments, About");
+                                          S::Moments, S::Debugging, S::About };
+            check(r.sections() == want, "the launcher's dial: Play, Settings, Graphics, Gameplay, HUD, Controls, Capture, Save states, Debugging, About");
             check(r.open() && r.section() == S::Play, "the launcher opens on Play, and is always open");
             r.prev();
             check(r.section() == S::About, "turning back from the first section wraps to the last");
@@ -145,16 +137,18 @@ namespace oot::ui::menu {
             check(r.open(), "the launcher cannot be closed");
             r.toggle();
             check(r.open(), "the menu key does nothing to the launcher");
-            r.unlock_debugging();
-            check(!r.available(S::Debugging), "no Debugging before Play");
+            r.open_on(S::Debugging);
+            check(r.section() == S::Debugging && !r.debugging_accepted(), "Debugging opens before Play, its warning not yet accepted");
+            r.accept_debugging();
+            check(r.debugging_accepted(), "accepting the warning is kept");
         }
         {
             Router r(Mode::Launcher);
             r.set_mode(Mode::Game);
             check(!r.open(), "Play closes the menu");
             const std::vector<S> want = { S::Settings, S::Graphics, S::Gameplay, S::Hud, S::Controls, S::Capture, S::Moments,
-                                          S::About };
-            check(r.sections() == want, "the game's dial: Settings to About, no Play, no Debugging yet");
+                                          S::Debugging, S::About };
+            check(r.sections() == want, "the game's dial: Settings to About with Debugging before About, no Play");
             r.toggle();
             check(r.open() && r.section() == S::Settings, "the menu key opens on Settings the first time");
             r.next();
@@ -168,9 +162,7 @@ namespace oot::ui::menu {
             r.open_on(S::About);
             check(r.section() == S::About, "F2 opens straight on About");
             r.open_on(S::Debugging);
-            check(r.section() == S::Settings, "Debugging cannot be opened before its confirmation");
-            r.unlock_debugging();
-            check(r.section() == S::Debugging && r.available(S::Debugging), "after it, Debugging joins the dial and opens");
+            check(r.section() == S::Debugging && !r.debugging_accepted(), "Debugging opens straight away, its warning first");
             check(r.sections().size() == 9 && r.sections()[7] == S::Debugging, "it sits before About");
             r.push(Page::Warps);
             r.push_layer(Layer::Ask);

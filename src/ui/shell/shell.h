@@ -14,9 +14,10 @@
 //   Back on a section's first page does nothing: the launcher is the program, and Quit is a
 //   button (the plan's phase 96 exit).
 //
-//   DEBUGGING is a section only in the game and only after its confirmation (the user,
-//   2026-09-26: "one debugging menu item ... behind a warning"); once confirmed it stays on the
-//   dial until the program closes.
+//   DEBUGGING is on the dial always, before About, in the launcher and in the game (the owner,
+//   2026-12-16: "make it the new route via the rotating top nav items"). Its warning (the user,
+//   2026-09-26: "one debugging menu item ... behind a warning") is the page itself until it is
+//   accepted, once a run: the shell draws it as the page's only row (ui_shell.cpp).
 
 #include <vector>
 
@@ -63,7 +64,7 @@ namespace oot::ui::menu {
         int depth() const { return static_cast<int>(pages_.size()); }
         const std::vector<Layer>& layers() const { return layers_; }
 
-        // The dial's sections, in order, for the mode and the debugging gate.
+        // The dial's sections, in order, for the mode.
         std::vector<Section> sections() const;
         bool available(Section section) const;
 
@@ -84,9 +85,9 @@ namespace oot::ui::menu {
 
         BackResult back();
 
-        // After the confirmation: Debugging joins the dial (in the game) and opens.
-        void unlock_debugging();
-        bool debugging_unlocked() const { return debugging_; }
+        // The Debugging page's warning, accepted: its tools show until the program closes.
+        void accept_debugging() { debugging_accepted_ = true; }
+        bool debugging_accepted() const { return debugging_accepted_; }
 
     private:
         void go(Section section);
@@ -98,7 +99,7 @@ namespace oot::ui::menu {
         Section last_;
         std::vector<Page> pages_;
         std::vector<Layer> layers_;
-        bool debugging_ = false;
+        bool debugging_accepted_ = false;
     };
 
     // CLOSE GAME? (the owner, 2026-11-22): what the window's close button asks in play. With Save on

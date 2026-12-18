@@ -20,5 +20,9 @@ namespace oot {
         // any thread: the values are kept by the thread that pumps the window's messages.
         void window_size(int& width, int& height);
 
+        // Drops the sound already queued for the speakers, so nothing from before a save state was
+        // put back plays after it (game/savestate.cpp). Called on the game's graphics thread.
+        void clear_queued_sound();
+
     } // namespace boot
 } // namespace oot

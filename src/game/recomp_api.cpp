@@ -32,6 +32,7 @@
 #include "game/light_list.h"
 #include "game/moments.h"
 #include "game/room_pieces.h"
+#include "game/savestate.h"
 #include "ui/sound/game_queue.h"
 #include "game/rt_state.h"
 #include "main/boot.h"
@@ -466,6 +467,35 @@ extern "C" void recomp_moment_captured(uint8_t* rdram, recomp_context* ctx) {
     std::memcpy(&place, place_words.data(), sizeof(place));
 
     oot::moments::on_captured(slot, save_words, context_words, place);
+}
+
+// Whether a second Z press in Switch targeting lets the lock go (ui_settings.h, z_release), read by
+// patches/lock_on_release.c as the game looks for the next target.
+extern "C" void recomp_z_release(uint8_t* rdram, recomp_context* ctx) {
+    (void)rdram;
+    _return<int32_t>(ctx, oot::ui::settings().z_release != 0 ? 1 : 0);
+}
+
+// Whether a tap of an aimable item's button only takes it out (ui_settings.h, item_ready), read by
+// patches/item_ready.c as an item arrives in Link's hand.
+extern "C" void recomp_item_ready(uint8_t* rdram, recomp_context* ctx) {
+    (void)rdram;
+    _return<int32_t>(ctx, oot::ui::settings().item_ready != 0 ? 1 : 0);
+}
+
+// THE SAVE STATE POINT (patches/savestate.c, from the patched Graph_TaskSet00; game/savestate.h). a0
+// is the game's half of the quiet test (the scheduler holds no task, the DMA manager no request).
+// Returns 0 when nothing happened, 1 when a state was taken, 2 when one was put back: the caller's own
+// registers are the state's then, so the patch carries on from where the state was taken.
+extern "C" void recomp_savestate_point(uint8_t* rdram, recomp_context* ctx) {
+    const bool game_quiet = _arg<0, uint32_t>(rdram, ctx) != 0;
+    _return<int32_t>(ctx, oot::savestate::point(rdram, ctx, game_quiet));
+}
+
+// Once after a save state is put back, for the patched Play_Main: rebuild what follows the actors.
+extern "C" void recomp_savestate_rebuild(uint8_t* rdram, recomp_context* ctx) {
+    (void)rdram;
+    _return<int32_t>(ctx, oot::savestate::take_rebuild() ? 1 : 0);
 }
 
 // The slot staged for a resume at start, or -1 (moments.h, take_boot_load).

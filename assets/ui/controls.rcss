@@ -8,9 +8,93 @@
  * became scrolling lists too. Four documents share it now, and only two of them link this file.
  * The scrollbar's rules were already there. */
 
+/* THE STRIP OF TABS (the owner, 2026-12-16; design-canvas://c9ead43b-181b-4e8d-b2e3-551c4a72de27,
+ * A): under the Device row, pinned while the list scrolls. The previous tab's key at one end on its
+ * plate, the next tab's at the other, the tabs between as words spread across, a hairline under them
+ * all. The chosen word is in ink with the lime bar under it, riding across the hairline, and the bar
+ * grows out under the next word as the tab changes; with the focus on the strip the chosen word takes
+ * the lime, as a focused row's picked slot does. */
+/* The Device row above the strip keeps its height; only the list under them gives way. */
+#controls-top
+{
+	flex-shrink: 0;
+}
+
+.tabs
+{
+	display: flex;
+	align-items: center;
+	flex-shrink: 0;
+	height: var(--tabs-height);
+	margin-bottom: var(--plate-gap);
+	border-bottom: var(--rule) var(--color-line);
+}
+
+.tab-key
+{
+	flex: 0 0 auto;
+}
+
+.tab-key .pr-plate
+{
+	margin-right: 0;
+}
+
+.tab-words
+{
+	flex: 1 1 auto;
+	display: flex;
+	justify-content: space-around;
+	align-self: stretch;
+	min-width: 0;
+}
+
+/* A tab never shrinks below its word: a strip too full runs into its plates, which the layout check
+ * catches, rather than letting words spill out of boxes that still fit. */
+.tab
+{
+	position: relative;
+	flex: 0 0 auto;
+	display: flex;
+	align-items: center;
+	padding: 0 var(--space-2);
+	color: var(--color-dim);
+	white-space: nowrap;
+	transition: color var(--duration-fast) var(--ease);
+}
+
+.tab:hover,
+.tab.in
+{
+	color: var(--color-ink);
+}
+
+.tabs.on .tab.in
+{
+	color: var(--color-lime);
+}
+
+.tab-bar
+{
+	position: absolute;
+	left: var(--space-2);
+	right: var(--space-2);
+	bottom: var(--tab-bar-drop);
+	height: var(--edge-focus);
+	background-color: var(--color-lime);
+	transform: scale(0, 1);
+	transition: transform var(--duration-base) var(--ease);
+}
+
+.tab.in .tab-bar
+{
+	transform: scale(1, 1);
+}
+
 /* A binding row's two slots, right aligned in fixed columns so the names line up down the
  * list. The picked slot in the focused row takes the accent and an underline, which is what
- * says left and right choose a slot. */
+ * says left and right choose a slot. At the note's size, so a long name (Right stick down) keeps
+ * to one line in its column (design-canvas c9ead43b; at the row's size it took two). */
 .slots
 {
 	display: flex;
@@ -20,6 +104,7 @@
 .slot
 {
 	font-family: var(--font-mono);
+	font-size: var(--size-note);
 	color: var(--color-dim);
 	width: var(--slot-width);
 	text-align: right;

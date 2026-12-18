@@ -1,6 +1,6 @@
 <rml>
 <head>
-    <title>Moments</title>
+    <title>Save states</title>
     <link type="text/rcss" href="tokens.rcss"/>
     <link type="text/rcss" href="case.rcss"/>
     <link type="text/rcss" href="mark.rcss"/>
@@ -14,7 +14,7 @@
                 <div class="lid-top">
                     <div class="head">
                         <div class="mark"></div>
-                        <div class="title">Moments</div>
+                        <div class="title">Save states</div>
                     </div>
                     <div class="chrome">
                         <div class="win-btn" id="modal-close"><svg class="win-ic" src="../icons/x.svg"/></div>
@@ -44,7 +44,7 @@
 
             <!-- THE ONE LINE OF HONESTY, always shown (states-design.md section 8). -->
             <div class="foot">
-                <span id="moments-note">A moment keeps your progress and where you stand. Enemies, platforms and effects start over, as when the game loads a file. Rewind is not offered: the program cannot freeze the game mid frame.</span>
+                <span id="moments-note">A save state keeps the whole game as it was: every enemy, character and object where it was, the camera, a dialog or the pause menu. One made by another version of the program loads to its place and progress only.</span>
             </div>
 
         </div>

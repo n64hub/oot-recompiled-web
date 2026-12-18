@@ -9,6 +9,7 @@
 #include "game/moments.h"
 
 #include "game/game_state.h"
+#include "game/savestate.h"
 #include "game/warp_places.h"
 #include "main/places.h"
 #include "main/recorder.h"
@@ -125,9 +126,8 @@ namespace oot::moments {
         // free for the capture about to happen. Renames rather than copies: a rename cannot half
         // succeed the way a copy can, and the thumbnail beside each moment moves with it.
         void rotate_autosaves() {
-            static const char* const Extensions[] = { ".moment", ".rgba", ".png" };
             for (int slot = AUTOSAVE_OLDEST; slot < AUTOSAVE_SLOT; ++slot) {
-                for (const char* extension : Extensions) {
+                for (const char* extension : SLOT_EXTENSIONS) {
                     std::error_code ec;
                     const std::filesystem::path older = slot_file(slot, extension);
                     const std::filesystem::path newer = slot_file(slot + 1, extension);
@@ -293,7 +293,10 @@ namespace oot::moments {
                 to = NO_SLOT;
                 return Move::Failed;
             }
-            for (const char* extension : { ".rgba", ".png" }) {
+            for (const char* extension : SLOT_EXTENSIONS) {
+                if (std::strcmp(extension, ".moment") == 0) {
+                    continue;   // moved above, first
+                }
                 std::error_code thumb;
                 std::filesystem::remove(slot_file_in(root, to, extension), thumb);
                 if (std::filesystem::is_regular_file(slot_file_in(root, slot, extension), thumb)) {
@@ -334,6 +337,13 @@ namespace oot::moments {
         return reserve_in(oot::places::moments(), slot, to);
     }
 
+    void remove_slot(int slot) {
+        for (const char* extension : SLOT_EXTENSIONS) {
+            std::error_code ec;
+            std::filesystem::remove(slot_file(slot, extension), ec);
+        }
+    }
+
     Move unreserve(int slot, int& to) {
         return unreserve_in(oot::places::moments(), slot, to);
     }
@@ -366,6 +376,7 @@ namespace oot::moments {
             std::ofstream(slot_file_in(root, slot, ".moment"), std::ios::binary) << "m" << slot;
             if (thumb) {
                 std::ofstream(slot_file_in(root, slot, ".png"), std::ios::binary) << "p" << slot;
+                std::ofstream(slot_file_in(root, slot, ".state"), std::ios::binary) << "s" << slot;
             }
         };
         const auto text_of = [&](int slot, const char* extension) {
@@ -388,6 +399,8 @@ namespace oot::moments {
         check(reserve_in(root, 3, to) == Move::Done && to == RESERVED_FIRST, "slot 3 reserves into r1");
         check(!holds(root, 3) && text_of(RESERVED_FIRST, ".moment") == "m3" && text_of(RESERVED_FIRST, ".png") == "p3",
               "the moment and its thumbnail moved, nothing left behind");
+        check(text_of(RESERVED_FIRST, ".state") == "s3" && !std::filesystem::exists(slot_file_in(root, 3, ".state"), ec),
+              "the save state moved with its moment, nothing left behind");
         // An autosave reserves too, into the next free one.
         place(-2, false);
         check(reserve_in(root, -2, to) == Move::Done && to == RESERVED_FIRST + 1 && !holds(root, -2), "an older autosave reserves into r2");
@@ -572,6 +585,17 @@ namespace oot::moments {
             std::fprintf(stderr, "[moments] resume on start: no moment to resume, the title runs\n");
             return -1;
         }
+        // THE NEWEST SAVE STATE, put back at the first quiet frame after the boot (the true save states
+        // plan, phase 202): the console logo runs as usual until then, and the game is where it was.
+        {
+            const std::filesystem::path state = slot_file(newest, ".state");
+            std::error_code ec;
+            std::string why;
+            if (std::filesystem::is_regular_file(state, ec) && oot::savestate::stage_restore(state, newest, why)) {
+                std::fprintf(stderr, "[moments] resume on start: slot %d's save state, at the first quiet frame\n", newest);
+                return -1;
+            }
+        }
         if (!request_load(newest)) {
             return -1;
         }
@@ -628,7 +652,7 @@ namespace oot::moments {
         // straight after the capture never drew, so a moment kept on quit had none.
         const bool pending = g_pending_slot.load(std::memory_order_acquire) >= 0 ||
                              g_picture_slot.load(std::memory_order_acquire) != NO_SLOT ||
-                             oot::recorder::snapshot_pending();
+                             oot::recorder::snapshot_pending() || oot::savestate::busy();
         if (!pending || now_ms() > g_quit_deadline_ms.load(std::memory_order_relaxed)) {
             if (pending) {
                 std::fprintf(stderr, "[moments] no safe frame came; quitting without a moment\n");
@@ -814,11 +838,20 @@ namespace oot::moments {
         const uint8_t* cr = reinterpret_cast<const uint8_t*>(&crc);
         bytes.insert(bytes.end(), cr, cr + CRC_SIZE);
 
+        // The slot's old save state goes first: it belongs to the moment being replaced, and a new
+        // moment beside an old state would load the old one.
+        {
+            std::error_code ec;
+            std::filesystem::remove(slot_file(slot, ".state"), ec);
+        }
         const std::filesystem::path target = slot_file(slot, ".moment");
         if (!write_atomically(target, bytes)) {
             std::fprintf(stderr, "MOMENT_REFUSED the slot file could not be written: %s\n", target.string().c_str());
             return;
         }
+        // AND THE SAVE STATE OF THIS FRAME (the owner, 2026-12-16: "Every Moment becomes a full state"),
+        // taken at this frame's state point once the game is quiet and written beside the moment.
+        oot::savestate::request_capture(slot);
         g_last_capture_tick.store(oot::game_state::play_ticks(), std::memory_order_relaxed);
         std::fprintf(stderr, is_autosave(slot) ? "MOMENT_AUTOSAVED %d %zu\n" : "MOMENT_WRITTEN %d %zu\n", slot, bytes.size());
         // HERE rather than where the key was pressed: a capture waits for a frame it is safe to
@@ -835,10 +868,41 @@ namespace oot::moments {
         }
     }
 
+    namespace {
+        // What a load staged: the slot's save state, put back at the next quiet frame
+        // (game/savestate.h); its moment, taken by the patch at a safe frame; or nothing.
+        enum class Staged { Nothing, State, Moment };
+
+        // The slot had a save state that could not be used (another build of the program, a damaged
+        // file), so its moment loaded instead: the restored line says so.
+        std::atomic<bool> g_moment_fallback{ false };
+
+        Staged stage(int slot);
+    } // namespace
+
     bool request_load(int slot) {
+        return stage(slot) != Staged::Nothing;
+    }
+
+    namespace {
+    Staged stage(int slot) {
         if (!slot_exists(slot)) {
             std::fprintf(stderr, "MOMENT_REFUSED slot %d does not exist\n", slot);
-            return false;
+            return Staged::Nothing;
+        }
+        // THE SAVE STATE FIRST (the true save states plan): the game exactly as it was. Its moment
+        // loads instead only when the state cannot be used, and the restored line says so.
+        g_moment_fallback.store(false, std::memory_order_relaxed);
+        {
+            const std::filesystem::path state = slot_file(slot, ".state");
+            std::error_code ec;
+            if (std::filesystem::is_regular_file(state, ec)) {
+                std::string why;
+                if (oot::savestate::stage_restore(state, slot, why)) {
+                    return Staged::State;
+                }
+                std::fprintf(stderr, "[moments] slot %d's save state is not used (%s); its moment loads\n", slot, why.c_str());
+            }
         }
         Header header{};
         std::vector<uint32_t> save_words;
@@ -847,7 +911,7 @@ namespace oot::moments {
         const std::filesystem::path file = slot_file(slot, ".moment");
         if (!read_slot(file, header, save_words, context_words, why)) {
             std::fprintf(stderr, "MOMENT_REFUSED %s: %s\n", why.c_str(), file.string().c_str());
-            return false;
+            return Staged::Nothing;
         }
         Place place{};
         place.position[0] = header.position[0];
@@ -871,8 +935,12 @@ namespace oot::moments {
         g_load_until_tick.store(oot::game_state::play_ticks() + 3000, std::memory_order_relaxed);
         g_load_slot.store(slot, std::memory_order_release);
         std::fprintf(stderr, "[moments] resume staged from slot %d (%s, entrance 0x%04X)\n", slot, header.name, header.entrance);
-        return true;
+        // A SAVE WITHOUT A STATE FOR THIS BUILD loads to its place and progress only: one saved before
+        // save states, one whose state is from another version, or Load places only. The line says so.
+        g_moment_fallback.store(true, std::memory_order_relaxed);
+        return Staged::Moment;
     }
+    } // namespace
 
     int take_pending_load() {
         int slot = g_load_slot.load(std::memory_order_acquire);
@@ -931,7 +999,9 @@ namespace oot::moments {
         g_load_slot.store(NO_SLOT, std::memory_order_release);
         std::fprintf(stderr, "MOMENT_RESUMED %d\n", slot);
         // The game has taken the state by the time this runs, so the line is true when it shows.
-        notice("State restored");
+        notice(g_moment_fallback.exchange(false, std::memory_order_relaxed)
+                   ? "Restored to its place only: this save has no full state for this version"
+                   : "State restored");
     }
 
     bool read_slot(const std::filesystem::path& file, Header& header, std::vector<uint32_t>& save_words,

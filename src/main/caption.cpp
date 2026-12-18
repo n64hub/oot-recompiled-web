@@ -253,6 +253,16 @@ namespace oot::caption {
                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
     }
 
+    bool take_focus() {
+        if (g_hwnd == nullptr) {
+            return false;
+        }
+        SetForegroundWindow(g_hwnd);
+        SetActiveWindow(g_hwnd);
+        SetFocus(g_hwnd);
+        return GetForegroundWindow() == g_hwnd && GetFocus() == g_hwnd;
+    }
+
     int selftest() {
         auto fail = [](const char* what) {
             std::fprintf(stderr, "CAPTION_SELFTEST_FAILED: %s\n", what);

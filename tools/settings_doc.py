@@ -1,6 +1,7 @@
 """Generate the website's settings documentation from the program's own row tables.
 
     python tools/settings_doc.py [--out <path>]
+    python tools/settings_doc.py --selftest
 
 WHY THIS IS GENERATED. Every row, its label and every one of its options already exist in exactly
 one place: the ROWS tables in `src/ui/ui_settings.cpp` and `src/ui/ui_lighting.cpp`. Typing them
@@ -12,7 +13,8 @@ does, and which value gives the original console picture.
 THREE COLUMNS COME OUT OF THIS, which is what the site shows:
 
   Original     what to set to play it as the cartridge played it, with nothing added.
-  Recommended  the author's own settings, read from the installed copy on this machine.
+  Recommended  the author's own settings, read from the installed copy on this machine, except
+               where a row's note names the author's recommendation for the site, which wins.
   Hardware     the rows whose right answer depends on the machine, called out separately so
                nobody copies a 4K setting onto a laptop and concludes the program is slow.
 
@@ -116,6 +118,11 @@ def read_values(path: Path) -> dict[str, int]:
 # game looks like and is simply the person's own preference.
 # `why` is only written where the answer is not obvious from the label, which is where a reader
 # would otherwise assume the wrong thing.
+# `recommended`, where present, is the author's own answer for the site and wins over the installed
+# copy's value: an index, or None for no single value, with `recommended_text` saying what instead
+# (the owner, 2026-12-17, on the site's Recommended column, Feedback ff35220cc4a: "Autosave to every
+# 5 min, retical to shown, z again releases yes, and tap to hold item recommended only if using fire
+# while aim"; video quality, video sound and menu sound volume kept at the site's values then).
 # ----------------------------------------------------------------------------------------------
 SETTINGS_NOTES: dict[str, dict] = {
     "window": dict(group="Picture", original=None,
@@ -140,12 +147,12 @@ SETTINGS_NOTES: dict[str, dict] = {
         description="Shows the number of frames being presented each second, on a small plate in the corner."),
     "updates": dict(group="Program", original=None,
         description="Whether the program checks the release page for a newer version: when it opens, and every four hours while it runs until one is found. On an installed copy a newer version downloads in the background, is verified, and installs the next time the program opens, or right away with F5. It is the only network connection the program makes, and nothing about you or your copy of the game is sent."),
-    "autosave": dict(group="Saving", original=None,
-        description="Saves a moment by itself on a timer, into its own slots, never over one you made. The five most recent are kept."),
+    "autosave": dict(group="Saving", original=None, recommended=1,
+        description="Takes a save state by itself on a timer, into its own slots, never over one you made. The five most recent are kept."),
     "saveonquit": dict(group="Saving", original=None,
-        description="Saves a moment when you close the program, so you can pick up where you stopped."),
+        description="Takes a save state when you close the program, so you pick up exactly where you stopped."),
     "resumeonstart": dict(group="Saving", original=None,
-        description="When you press Play, the game resumes from the most recent saved moment, an autosave or one of yours, instead of starting at the title."),
+        description="When you press Play, the game resumes from the most recent save state, an autosave or one of yours, exactly as it was, instead of starting at the title."),
     "camera": dict(group="Camera", original=0,
         description="Lets the right stick turn the camera freely, wherever the game's own camera is able to turn. When the game shows something on its own, such as a door unlocking after a switch, the view comes back behind Link once it ends. Off leaves the camera exactly as the game moves it."),
     "camerahold": dict(group="Camera", original=0,
@@ -162,7 +169,7 @@ SETTINGS_NOTES: dict[str, dict] = {
         why="On is the console's behavior. The game's own camera eases outward as he runs and back in as he stops.",
         description="Whether the camera drifts further away as Link runs and back in as he stops."),
     "textspeed": dict(group="Game", original=0,
-        description="How fast a message's text types into its box. Fast and Faster are two and four times the original pace; Instant shows each box whole at once. A box still waits at its end for you to go on."),
+        description="How fast a message's text types into its box. Fast and Faster are two and four times the original pace; Instant shows each box whole. A box still waits at its end for you to go on."),
     "textskip": dict(group="Game", original=0,
         description="As the game, B shows the rest of a message where the game allows it. Always lets A show the rest of the box you are reading and B skip on through the message in every message, and either button ends a box's timed wait."),
     "lowhealthbeep": dict(group="Game", original=0,
@@ -171,6 +178,11 @@ SETTINGS_NOTES: dict[str, dict] = {
         description="Lets the Screenshot control (F12 by default; change it in Controls) save a picture at Screenshot size into your Pictures folder, in a folder for each day. Screenshots show decides whether it holds the game alone or the whole window. Photo mode's own picture control takes a picture whether this is on or not. While the program draws through Vulkan, which some graphics cards are moved to, no picture can be taken yet, and the control says so."),
     "comparisonshots": dict(group="Development", original=None, debug=True,
         description="Makes the Screenshot control save a before and after pair instead: the game holds still, one picture is taken with your settings, then one exactly as the original console showed it (4:3, original resolution, no antialiasing, no texture pack, no traced lighting), and everything is put back. For development only."),
+    "zrelease": dict(group="Game", original=0, recommended=1,
+        description="In Switch targeting, a second Z press lets the lock go, and no spinning arrow marks another actor while one is held. To change targets, let go, face the other one and press again. Off is the game's own rule: the press moves the lock to the actor the arrow marks and lets go only when none is in range."),
+    "itemready": dict(group="Game", original=0,
+        recommended=None, recommended_text="On if you bind Fire while aiming, otherwise Off",
+        description="A tap of the bow's, the slingshot's, a hookshot's or the boomerang's button only takes the item out into Link's hand, instead of shooting or throwing it straight away. Holding its button or Fire while aiming then pulls back, and letting go shoots or throws; holding the button from the start pulls back as it always did. Off is the game's own way."),
     "screenshotshows": dict(group="Program", original=None,
         description="What a screenshot or a photo mode picture shows: the game alone, without any of this program's menus, toasts or plate, even with the menu open (so photo mode can take the same picture at every setting with the menu still up), or the whole window as you see it. Either way it is drawn again at Screenshot size, the whole window with its menus drawn at that size too rather than stretched."),
     "screenshotsize": dict(group="Program", original=None,
@@ -187,9 +199,9 @@ SETTINGS_NOTES: dict[str, dict] = {
         description="What a video records: the game alone, without any of this program's menus, or the whole window, the game with every menu, toast and plate over it, so using photo mode or the menus can be shown. Either way it is drawn again at Video size, the whole window with its menus drawn at that size too rather than stretched."),
     "videosize": dict(group="Program", original=None,
         description="The video's height, at the shape of your window: the window's own size, or 720p, 1080p, 1440p or 4K. It can be larger than your screen, for the game alone or the whole window; for a sharp large video, set Resolution at least as high, since the video is drawn from what the game renders."),
-    "videoquality": dict(group="Program", original=None,
+    "videoquality": dict(group="Program", original=None, recommended=1,
         description="How much detail the video keeps, which sets the file's size: Small file, Standard (about what video sites recommend), High, or Best for a video you will edit again."),
-    "videosound": dict(group="Program", original=None,
+    "videosound": dict(group="Program", original=None, recommended=1,
         description="Whether the game's sound is recorded with the video. Off leaves the game's sound out and spends no time on it; your voice is still recorded if the Microphone row is on."),
     "videomode": dict(group="Program", original=None,
         description="How the video is written. Reliable saves it as it records, so a crash or a forced close keeps the video up to its last moments, and makes it an ordinary MP4 when you stop, which takes a few seconds longer and needs room for a second copy while it finishes. Compatible writes an ordinary MP4 from the first second and stops instantly, but a crash or a forced close before you stop loses the whole video."),
@@ -252,7 +264,7 @@ SETTINGS_NOTES: dict[str, dict] = {
         description="Whether your rupees, keys, the items on your buttons or any ammunition changing brings the HUD back."),
     "hudwakepause": dict(group="HUD", original=None,
         description="Whether opening the pause menu brings the HUD back."),
-    "hudreticle": dict(group="HUD", original=0,
+    "hudreticle": dict(group="HUD", original=0, recommended=0,
         description="Whether the arrows that close in and spin around what you have targeted with Z are drawn. The targeting itself works either way."),
     "hudmarker": dict(group="HUD", original=0,
         description="Whether the small arrow that floats over what Z would lock on to, enemy or not, is drawn. The targeting itself works either way."),
@@ -274,7 +286,7 @@ SETTINGS_NOTES: dict[str, dict] = {
         description="How loud the game is, as a percentage of its own volume."),
     "menusounds": dict(group="Program", original=None,
         description="Whether the menus make a small sound as you move, choose, change a value, go back, and open or close them. In play they are the game's own menu sounds."),
-    "menusoundvolume": dict(group="Program", original=None,
+    "menusoundvolume": dict(group="Program", original=None, recommended=1,
         description="With Menu sounds on: how loud they are, scaled by Volume as well."),
     "interfacesize": dict(group="Program", original=None,
         description="How large this program's menus are drawn. Automatic suits the screen: 100% on a 1920 by 1080 screen, smaller on a smaller one and larger on a larger one, in the launcher and the game alike. A chosen size is used whenever the window has room for it. The button prompts along the bottom never go smaller than 100%."),
@@ -407,6 +419,10 @@ def build(rows: list[dict], notes: dict[str, dict], live: dict[str, int]) -> lis
         if note.get("folder") and value is not None and value >= count:
             value = count - 1   # any place in the folder's list reads as "a pack in the folder"
         recommended = value if (value is not None and 0 <= value < count) else None
+        if "recommended" in note:
+            recommended = note["recommended"]
+            if recommended is not None and not (0 <= recommended < count):
+                raise SystemExit(f"the recommended value for '{row['key']}' is {recommended}, outside its {count} options")
         # NO RECOMMENDATION WHERE THE ANSWER IS THE MACHINE'S (the user, 2026-10-08: resolution,
         # downsampling, aspect ratio and texture pack quality "depend on hardware ... don't
         # recommend a specific setting for that"). Every other row is the author's own value.
@@ -424,6 +440,7 @@ def build(rows: list[dict], notes: dict[str, dict], live: dict[str, int]) -> lis
             "originalLabel": options[original] if original is not None else None,
             "recommended": recommended,
             "recommendedLabel": options[recommended] if recommended is not None else None,
+            "recommendedText": note.get("recommended_text"),
             "hardware": bool(note.get("hardware")),
             "debug": bool(note.get("debug")),
             "link": note.get("link"),
@@ -432,10 +449,80 @@ def build(rows: list[dict], notes: dict[str, dict], live: dict[str, int]) -> lis
     return out
 
 
+DOCUMENT_KEYS = ("note", "version", "settings", "lighting")
+
+
+def make_document(settings: list[dict], lighting: list[dict]) -> dict:
+    """The site's file, which is public: it names no folder on this machine (the owner, 2026-12-17,
+    removing the settings folder's path, user name and all, that it used to carry)."""
+    version = re.search(r"project\(OoTRecompiled VERSION (\d+\.\d+\.\d+)", (ROOT / "CMakeLists.txt").read_text(encoding="utf-8"))
+    return {
+        "note": "Generated by tools/settings_doc.py from the program's own row tables. Do not edit by hand.",
+        "version": version.group(1) if version else None,
+        "settings": settings,
+        "lighting": lighting,
+    }
+
+
+def selftest() -> int:
+    """The author's named recommendations win over an installed copy that disagrees with each."""
+    failures: list[str] = []
+
+    def check(ok: bool, what: str) -> None:
+        if not ok:
+            failures.append(what)
+
+    rows = read_rows(SETTINGS_CPP)
+    live = {key: 0 for key in SETTINGS_NOTES}
+    live.update(autosave=0, hudreticle=1, zrelease=0, itemready=1, videoquality=3, videosound=0, menusoundvolume=2)
+    settings = build(rows, SETTINGS_NOTES, live)
+    by_key = {row["key"]: row for row in settings}
+
+    named = {"autosave": "Every 5 minutes", "hudreticle": "Shown", "zrelease": "On",
+             "videoquality": "Standard", "videosound": "Off", "menusoundvolume": "20%"}
+    for key, label in named.items():
+        got = by_key[key]["recommendedLabel"]
+        check(got == label, f"{key} recommends {got}, not {label}")
+    item = by_key["itemready"]
+    check(item["recommended"] is None and item["recommendedLabel"] is None, "itemready names a single value")
+    check(item["recommendedText"] == "On if you bind Fire while aiming, otherwise Off", "itemready lost its text")
+    check(by_key["window"]["recommended"] == 0, "a row with no named value stopped following the installed copy")
+    check(by_key["resolution"]["recommended"] is None, "a hardware row was given a recommendation")
+
+    lighting = build(read_rows(LIGHTING_CPP), LIGHTING_NOTES, {})
+    document = make_document(settings, lighting)
+    check(tuple(document) == DOCUMENT_KEYS, f"the document carries {', '.join(document)}, not only {', '.join(DOCUMENT_KEYS)}")
+    text = json.dumps(document, ensure_ascii=False)
+    home = str(Path.home())
+    check(home not in text and json.dumps(home)[1:-1] not in text, "the document names this machine's home folder")
+
+    for row in settings + lighting:
+        keys = list(row)
+        placed = "recommendedText" in row and keys.index("recommendedText") == keys.index("recommendedLabel") + 1
+        check(placed, f"{row['key']} has no recommendedText right after recommendedLabel")
+
+    try:
+        build([{"key": "probe", "label": "Probe", "options": ["A", "B"]}],
+              {"probe": dict(group="Game", original=None, recommended=2, description="A probe.")}, {})
+        check(False, "a recommendation outside the row's options was accepted")
+    except SystemExit:
+        pass
+
+    for failure in failures:
+        print(f"SETTINGS_DOC_SELFTEST_FAIL {failure}")
+    if failures:
+        return 1
+    print(f"SETTINGS_DOC_SELFTEST_OK {len(settings)} settings rows")
+    return 0
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", default=str(DEFAULT_OUT))
+    parser.add_argument("--selftest", action="store_true")
     args = parser.parse_args()
+    if args.selftest:
+        raise SystemExit(selftest())
 
     appdata = Path(os.environ.get("LOCALAPPDATA", "")) / "OoT Recompiled"
     live_settings = read_values(appdata / "settings.txt")
@@ -451,15 +538,7 @@ def main() -> None:
     settings = build(read_rows(SETTINGS_CPP), SETTINGS_NOTES, live_settings)
     lighting = build(read_rows(LIGHTING_CPP), LIGHTING_NOTES, live_lighting)
 
-    version = re.search(r"project\(OoTRecompiled VERSION (\d+\.\d+\.\d+)", (ROOT / "CMakeLists.txt").read_text(encoding="utf-8"))
-
-    document = {
-        "note": "Generated by tools/settings_doc.py from the program's own row tables. Do not edit by hand.",
-        "version": version.group(1) if version else None,
-        "readSettingsFrom": str(appdata) if live_settings else None,
-        "settings": settings,
-        "lighting": lighting,
-    }
+    document = make_document(settings, lighting)
 
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -468,7 +547,8 @@ def main() -> None:
     print(f"  {len(settings)} settings rows, {len(lighting)} lighting rows")
     print(f"  {sum(1 for r in settings + lighting if r['debug'])} marked development")
     print(f"  {sum(1 for r in settings + lighting if r['hardware'])} marked hardware dependent")
-    missing = [r["key"] for r in settings + lighting if r["recommended"] is None and not r["debug"]]
+    missing = [r["key"] for r in settings + lighting
+               if r["recommended"] is None and r["recommendedText"] is None and not r["debug"]]
     if missing:
         print(f"  no recommended value read for: {', '.join(missing)}")
 

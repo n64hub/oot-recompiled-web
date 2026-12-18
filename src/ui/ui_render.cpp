@@ -116,8 +116,8 @@ namespace {
     // THE RAMPS ARE SHARED BY THEIR STOPS (phase 114). RmlUi compiles a gradient decorator again
     // whenever its element's decoration is rebuilt, and a fade rebuilds it every frame, during the
     // context's render, inside the render pass, where a new ramp texture cannot be uploaded until
-    // the next frame: each frame's new ramp was drawn as plain white and the cut's strip showed as
-    // a pale band for the length of every fade. The stops do not change with the opacity (it rides
+    // the next frame: each frame's new ramp was drawn as plain white and a gradient showed as a pale
+    // band for the length of every fade. The stops do not change with the opacity (it rides
     // on the vertex colors), so a ramp with the same stops is reused, already uploaded; one no
     // longer used is kept a little while (RAMP_IDLE_FRAMES) for the recompile that follows its
     // release, then released.
@@ -1641,8 +1641,8 @@ namespace {
         // AND AGAIN AFTER IT (phase 114): what the pump's update made this frame is drawn this
         // frame. A gradient's ramp is a texture made when its decorator compiles, and a fade
         // recompiles it every frame (its colors carry the opacity), so with one upload before the
-        // pump each new ramp was drawn as plain white: the cut's strip showed as a pale band for
-        // the length of every fade. Still outside the render pass, which is what makes it legal.
+        // pump each new ramp was drawn as plain white: a gradient showed as a pale band for the
+        // length of every fade. Still outside the render pass, which is what makes it legal.
         upload_pending();
 
         if (oot::ui::shell::wants_draw()) {

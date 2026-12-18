@@ -5,7 +5,7 @@
     <link type="text/rcss" href="medallion.rcss"/>
     <link type="text/rcss" href="mark.rcss"/>
     <link type="text/rcss" href="window.rcss"/>
-    <link type="text/rcss" href="cut.rcss"/>
+    <link type="text/rcss" href="survey.rcss"/>
     <link type="text/rcss" href="shell.rcss"/>
     <link type="text/rcss" href="prompts.rcss"/>
 </head>
@@ -27,8 +27,6 @@
 
     <div class="sh-panel" id="sh-panel">
         <div class="sh-ground"><div class="survey"></div></div>
-        <div class="cut-edge sh-cut"></div>
-        <div class="cut-edge mirror sh-cut-mirror"></div>
 
         <!-- The head: the logo, and in the launcher's own window its buttons and the version. The
              band is the window's drag area (main/launch.cpp), its buttons excepted. -->

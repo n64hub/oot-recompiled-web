@@ -21,7 +21,8 @@ namespace oot::ui::prompts {
     Family family_of(oot::ui::input::Device device);
 
     // What a prompt can stand for.
-    enum class Action { Select, Back, Change, DialPrev, DialNext, Close, Type };
+    // TabPrev and TabNext step a page's tabs (the Controls page's strip, 2026-12-17).
+    enum class Action { Select, Back, Change, DialPrev, DialNext, Close, Type, TabPrev, TabNext };
 
     // One button drawn: "face" (a medallion with a letter or a drawn shape), "plate" (a word on a
     // glossy plate) or "pad" (the touchpad's trapezoid); `tint` names the pastel the controllers

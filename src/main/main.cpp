@@ -62,6 +62,10 @@ extern "C" void recomp_moment_refused(uint8_t* rdram, recomp_context* ctx);
 extern "C" void recomp_moment_pending_load(uint8_t* rdram, recomp_context* ctx);
 extern "C" void recomp_moment_load_into(uint8_t* rdram, recomp_context* ctx);
 extern "C" void recomp_moment_boot_load(uint8_t* rdram, recomp_context* ctx);
+extern "C" void recomp_z_release(uint8_t* rdram, recomp_context* ctx);
+extern "C" void recomp_item_ready(uint8_t* rdram, recomp_context* ctx);
+extern "C" void recomp_savestate_point(uint8_t* rdram, recomp_context* ctx);
+extern "C" void recomp_savestate_rebuild(uint8_t* rdram, recomp_context* ctx);
 extern "C" void recomp_note_play_tick(uint8_t* rdram, recomp_context* ctx);
 extern "C" void recomp_harness_frozen(uint8_t* rdram, recomp_context* ctx);
 extern "C" void recomp_harness_tick(uint8_t* rdram, recomp_context* ctx);
@@ -345,6 +349,11 @@ int main(int argc, char** argv) {
     recomp::overlays::register_base_export("recomp_moment_pending_load", recomp_moment_pending_load);
     recomp::overlays::register_base_export("recomp_moment_load_into", recomp_moment_load_into);
     recomp::overlays::register_base_export("recomp_moment_boot_load", recomp_moment_boot_load);
+    recomp::overlays::register_base_export("recomp_z_release", recomp_z_release);
+    recomp::overlays::register_base_export("recomp_item_ready", recomp_item_ready);
+    // Save states (patches/savestate.c, game/savestate.h).
+    recomp::overlays::register_base_export("recomp_savestate_point", recomp_savestate_point);
+    recomp::overlays::register_base_export("recomp_savestate_rebuild", recomp_savestate_rebuild);
     recomp::overlays::register_base_export("recomp_prerendered_room", recomp_prerendered_room);
     recomp::overlays::register_base_export("recomp_render_distance_q16", recomp_render_distance_q16);
     // The scene's light list, for the ray traced local lights (upgrades phase 55).

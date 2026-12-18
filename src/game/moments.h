@@ -147,6 +147,14 @@ namespace oot::moments {
     // disk and shown as Empty (the user, 2026-10-09: "I cannot revert back to a prior auto-save").
     std::filesystem::path slot_file(int slot, const char* extension);
 
+    // EVERY FILE A SLOT IS MADE OF, the one list the rotation, the moves and a deletion all walk: the
+    // moment first (a move takes it first, so a slot is in one place or the other), its two pictures,
+    // and its save state (game/savestate.h), which goes wherever its moment goes.
+    constexpr const char* SLOT_EXTENSIONS[] = { ".moment", ".rgba", ".png", ".state" };
+
+    // A slot's files, all of them, removed (the Moments page's Delete).
+    void remove_slot(int slot);
+
     // The thumbnail beside a slot: "<slot>.png", this wide, the height following the frame.
     constexpr int THUMBNAIL_WIDTH = 320;
 

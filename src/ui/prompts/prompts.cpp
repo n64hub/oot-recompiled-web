@@ -38,6 +38,8 @@ namespace oot::ui::prompts {
                     case Action::DialNext: return plate("E");
                     case Action::Close:    return plate("F1");
                     case Action::Type:     return plate("R");
+                    case Action::TabPrev:  return plate("PgUp");
+                    case Action::TabNext:  return plate("PgDn");
                 }
                 break;
             case Family::Xbox:
@@ -49,6 +51,8 @@ namespace oot::ui::prompts {
                     case Action::DialNext: return plate("RB");
                     case Action::Close:    return art("sys-menu");
                     case Action::Type:     return face("Y", "", "xbox-y");
+                    case Action::TabPrev:  return plate("LT");
+                    case Action::TabNext:  return plate("RT");
                 }
                 break;
             case Family::DualShock:
@@ -61,6 +65,8 @@ namespace oot::ui::prompts {
                     case Action::DialNext: return plate("R1");
                     case Action::Close:    return art("sys-options");
                     case Action::Type:     return face("", "triangle", "ps-triangle");
+                    case Action::TabPrev:  return plate("L2");
+                    case Action::TabNext:  return plate("R2");
                 }
                 break;
             case Family::Nintendo:
@@ -72,6 +78,8 @@ namespace oot::ui::prompts {
                     case Action::DialNext: return plate("R");
                     case Action::Close:    return art("sys-plus");
                     case Action::Type:     return face("X", "", "");
+                    case Action::TabPrev:  return plate("ZL");
+                    case Action::TabNext:  return plate("ZR");
                 }
                 break;
         }
@@ -125,7 +133,8 @@ namespace oot::ui::prompts {
             else { std::printf("  prompts: %s\n", what); ok = false; }
         };
         const Family families[] = { Family::Keyboard, Family::Xbox, Family::DualShock, Family::DualSense, Family::Nintendo };
-        const Action actions[] = { Action::Select, Action::Back, Action::Change, Action::DialPrev, Action::DialNext, Action::Close, Action::Type };
+        const Action actions[] = { Action::Select, Action::Back, Action::Change, Action::DialPrev, Action::DialNext, Action::Close, Action::Type,
+                                   Action::TabPrev, Action::TabNext };
         bool every = true;
         for (Family f : families) {
             for (Action a : actions) {
@@ -140,6 +149,10 @@ namespace oot::ui::prompts {
               "Xbox's A and B carry their pastels");
         check(glyph_for(Family::Keyboard, Action::DialPrev).key == "Q" && glyph_for(Family::Keyboard, Action::DialNext).key == "E",
               "the keys turn the dial with Q and E");
+        check(glyph_for(Family::Keyboard, Action::TabPrev).key == "PgUp" && glyph_for(Family::Keyboard, Action::TabNext).key == "PgDn" &&
+              glyph_for(Family::DualSense, Action::TabPrev).key == "L2" && glyph_for(Family::Xbox, Action::TabNext).key == "RT" &&
+              glyph_for(Family::Nintendo, Action::TabPrev).key == "ZL",
+              "the tabs step with Page Up and Page Down, and with each pad's triggers by their printed names");
         check(glyph_for(Family::Xbox, Action::Close).shape == "sys-menu" && glyph_for(Family::Nintendo, Action::Close).shape == "sys-plus",
               "each pad closes with its own small button, drawn");
         check(glyph_for(Family::DualSense, Action::Change).kind == "medal" && glyph_for(Family::DualSense, Action::Change).shape == "dpad-left-right",

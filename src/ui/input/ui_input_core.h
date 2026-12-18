@@ -19,7 +19,10 @@ namespace oot::ui::input {
     enum class Device { Keyboard, Mouse, Xbox, DualShock, DualSense, Nintendo, OtherPad };
 
     // What the interface hears. Directions repeat while held; the rest fire once per press.
-    enum class Action { Up, Down, Left, Right, Accept, Back, Clear, Default, SectionPrev, SectionNext };
+    // SectionPrev and SectionNext turn the dial; TabPrev and TabNext step a page's tabs (the Controls
+    // page's, 2026-12-17), from a pad's L2 and R2 or Page Up and Page Down.
+    enum class Action { Up, Down, Left, Right, Accept, Back, Clear, Default, SectionPrev, SectionNext, TabPrev, TabNext };
+    constexpr Action LAST_ACTION = Action::TabNext;
 
     // A device's held state as a bit per action (1 << Action).
     using Held = uint32_t;
@@ -104,6 +107,27 @@ namespace oot::ui::input {
         std::map<int, Source> sources_;
         Device last_ = Device::Keyboard;
         int last_source_ = 0;
+    };
+
+    // THE POINTER HIDES WHILE A PAD IS IN USE (the owner, 2026-12-17: "when the controller takes over
+    // focus, can we hide the cursor until keyboard or mouse action?"): shown while the keyboard or the
+    // mouse spoke last, hidden from a pad's press until either speaks again.
+    constexpr bool pointer_shown(Device last) {
+        return last == Device::Keyboard || last == Device::Mouse;
+    }
+
+    // A MOVE OF THE MOUSE, NOT OF THE WINDOW. Windows reports the pointer moving whenever the window
+    // moves or appears under it (the switch to fullscreen after Play does), with the mouse untouched,
+    // which would bring the pointer back over a game played on a pad. A report counts as the mouse
+    // only when the pointer's place on the screen has changed since the last one.
+    class PointerMoves {
+    public:
+        bool moved(int screen_x, int screen_y);
+
+    private:
+        bool known_ = false;
+        int x_ = 0;
+        int y_ = 0;
     };
 
     // The headless tests of this file's logic (ui_tests). Prints a line per failure; the count of

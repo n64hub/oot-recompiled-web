@@ -24,6 +24,7 @@
 #include "ui/nav/nav_rml.h"
 #include "ui/models/rows_model.h"
 #include "ui/models/shell_model.h"
+#include "ui/ui_controls_tabs.h"
 #include "ui/ui_fonts.h"
 #include "ui/ui_moment_row.h"
 #include "ui/ui_text_row.h"
@@ -156,6 +157,8 @@ namespace {
         int failures = 0;
         int surveys = 0;   // documents whose contour survey was checked
         long rows_checked = 0;   // rows laid out and checked for overlap (--rows)
+        int edges = 0;   // the docked panel's edge, checked at a placement, size and window
+        int strips = 0;  // the Controls page's strip of tabs, laid out in a page box
     };
 
     struct Where {
@@ -585,6 +588,32 @@ namespace {
         return left;
     }
 
+    // Where an element's drawing ends on the right: the end of its rightmost line of words, or of a
+    // box that draws.
+    float ink_right(Rml::Element* e) {
+        float right = -INFINITY;
+        for (int c = 0; c < e->GetNumChildren(); ++c) {
+            Rml::Element* child = e->GetChild(c);
+            if (!child->IsVisible()) continue;
+            if (auto* text = rmlui_dynamic_cast<Rml::ElementText*>(child)) {
+                const float at = text->GetAbsoluteOffset(Rml::BoxArea::Border).x;
+                for (const Rml::ElementText::Line& line : text->GetLines()) {
+                    if (!line.text.empty()) right = std::max(right, at + line.position.x + static_cast<float>(line.width));
+                }
+                continue;
+            }
+            const Rml::Style::ComputedValues& look = child->GetComputedValues();
+            const bool draws = look.background_color().alpha > 0 || look.has_decorator() ||
+                               look.border_left_width() > 0.0f || look.border_top_width() > 0.0f;
+            const Rml::Vector2f size = child->GetBox().GetSize(Rml::BoxArea::Border);
+            if (draws && size.x >= 0.5f && size.y >= 0.5f) {
+                right = std::max(right, child->GetAbsoluteOffset(Rml::BoxArea::Border).x + size.x);
+            }
+            right = std::max(right, ink_right(child));
+        }
+        return right;
+    }
+
     void check_rows(Rml::Context* ctx, const fs::path& path, const RowsPage& page, float width, float dp,
                     const Where& w, Totals& t) {
         Rml::ElementDocument* doc = ctx->LoadDocument(path.string());
@@ -911,6 +940,131 @@ namespace {
         ctx->Update();
     }
 
+    // THE CONTROLS PAGE'S STRIP OF TABS FITS (design-canvas c9ead43b, A): the program's own strip
+    // (ui_controls_tabs.h, strip_rml) with every tab a pad has and the keyboard's keys, the widest
+    // names a plate carries, laid into the page box: the strip spans the page, the words sit between
+    // the two plates, none touches another, and each word keeps inside its tab.
+    void check_tabs_strip(Rml::Context* ctx, const fs::path& path, float width, float dp, const Where& w, Totals& t) {
+        namespace tabs = oot::ui::controls::tabs;
+        Rml::ElementDocument* doc = ctx->LoadDocument(path.string());
+        if (doc == nullptr) {
+            fail(t, w, "does not load");
+            return;
+        }
+        without_transitions(doc);
+        doc->SetClass("in-shell", true);
+        doc->SetClass("narrow", oot::ui::rows::stacked(width, dp));
+        doc->SetProperty(Rml::PropertyId::Position, Rml::Property(Rml::Style::Position::Absolute));
+        doc->SetProperty(Rml::PropertyId::Left, Rml::Property(0.0f, Rml::Unit::PX));
+        doc->SetProperty(Rml::PropertyId::Top, Rml::Property(0.0f, Rml::Unit::PX));
+        doc->SetProperty(Rml::PropertyId::Width, Rml::Property(width, Rml::Unit::PX));
+        Rml::Element* strip = doc->GetElementById("controls-tabs");
+        if (strip == nullptr) {
+            fail(t, w, "the Controls page has no strip of tabs");
+            doc->Close();
+            ctx->Update();
+            return;
+        }
+        strip->SetInnerRML(tabs::strip_rml(tabs::groups(true), "PgUp", "PgDn"));
+        doc->Show(Rml::ModalFlag::None, Rml::FocusFlag::None);
+        ctx->Update();
+        ctx->Update();
+
+        const auto left_of = [](Rml::Element* e) { return e->GetAbsoluteOffset(Rml::BoxArea::Border).x; };
+        const auto right_of = [&](Rml::Element* e) { return left_of(e) + e->GetBox().GetSize(Rml::BoxArea::Border).x; };
+        Rml::Element* prev = doc->GetElementById("ctab-prev");
+        Rml::Element* next = doc->GetElementById("ctab-next");
+        Rml::Element* words = strip->QuerySelector(".tab-words");
+        if (prev == nullptr || next == nullptr || words == nullptr) {
+            fail(t, w, "the strip has no key plate either end, or no words");
+        }
+        else {
+            if (left_of(strip) < -0.5f || right_of(strip) > width + 0.5f) {
+                fail(t, w, "the strip runs from " + std::to_string(left_of(strip)) + " to " + std::to_string(right_of(strip)) +
+                               " in a page " + std::to_string(width) + " wide");
+            }
+            // Each word as drawn, its letters included: they must stay inside its tab, and each tab
+            // after the plate or the tab before it.
+            Rml::ElementList tabs_drawn;
+            strip->QuerySelectorAll(tabs_drawn, ".tab");
+            float after = right_of(prev);
+            for (Rml::Element* tab : tabs_drawn) {
+                const float ink_from = ink_left(tab);
+                const float ink_to = ink_right(tab);
+                if (ink_from < left_of(tab) - 0.5f || ink_to > right_of(tab) + 0.5f) {
+                    fail(t, w, "the word of " + tab->GetId() + " is drawn from " + std::to_string(ink_from) + " to " +
+                                   std::to_string(ink_to) + ", out of its tab");
+                }
+                if (left_of(tab) < after - 0.5f) {
+                    fail(t, w, "the tab " + tab->GetId() + " starts at " + std::to_string(left_of(tab)) + ", over what is before it at " +
+                                   std::to_string(after));
+                }
+                after = right_of(tab);
+            }
+            if (tabs_drawn.size() != tabs::groups(true).size()) {
+                fail(t, w, "the strip drew " + std::to_string(tabs_drawn.size()) + " tabs");
+            }
+            if (after > left_of(next) + 0.5f) {
+                fail(t, w, "the last tab ends at " + std::to_string(after) + ", over the next key's plate at " + std::to_string(left_of(next)));
+            }
+        }
+        doc->Close();
+        ctx->Update();
+    }
+
+    // THE DOCKED PANEL'S EDGE IS STRAIGHT (the owner, 2026-12-17: a slant kept the head and the ground's
+    // pattern from reaching the panel's edge). Docked, in the shell model's placement: the ground, the
+    // head, the dial and the prompts each span the panel from side to side, a line runs down its outer
+    // side and none down its inner one, and the page box keeps the same margin on both sides.
+    void check_docked_edge(Rml::Context* ctx, const fs::path& shell, const Where& w, Totals& t) {
+        Rml::ElementDocument* doc = ctx->LoadDocument(shell.string());
+        if (doc == nullptr) {
+            fail(t, w, "does not load");
+            return;
+        }
+        without_transitions(doc);
+        doc->Show(Rml::ModalFlag::None, Rml::FocusFlag::None);
+        ctx->Update();
+        Rml::Element* panel = doc->GetElementById("sh-panel");
+        Rml::Element* host = doc->GetElementById("sh-host");
+        if (panel == nullptr || host == nullptr) {
+            fail(t, w, "the shell has no panel or no page box");
+            doc->Close();
+            ctx->Update();
+            return;
+        }
+        const float from = panel->GetAbsoluteOffset(Rml::BoxArea::Padding).x;
+        const float to = from + panel->GetBox().GetSize(Rml::BoxArea::Padding).x;
+        for (const char* selector : { ".sh-ground", ".sh-mast", ".sh-dial", ".sh-prompts" }) {
+            Rml::Element* e = doc->QuerySelector(selector);
+            if (e == nullptr) {
+                fail(t, w, std::string("the shell has no ") + selector);
+                continue;
+            }
+            const float left = e->GetAbsoluteOffset(Rml::BoxArea::Border).x;
+            const float right = left + e->GetBox().GetSize(Rml::BoxArea::Border).x;
+            if (std::fabs(left - from) > 0.5f || std::fabs(right - to) > 0.5f) {
+                fail(t, w, std::string(selector) + " runs from " + std::to_string(left) + " to " + std::to_string(right) +
+                               ", not the panel's " + std::to_string(from) + " to " + std::to_string(to));
+            }
+        }
+        const bool docked_left = doc->IsClassSet("left");
+        const auto& look = panel->GetComputedValues();
+        const float outer = docked_left ? look.border_right_width() : look.border_left_width();
+        const float inner = docked_left ? look.border_left_width() : look.border_right_width();
+        if (outer < 1.0f || inner > 0.0f) {
+            fail(t, w, "the panel's line is " + std::to_string(outer) + " on its outer side and " + std::to_string(inner) +
+                           " on its inner one");
+        }
+        const float margin_left = host->GetBox().GetEdge(Rml::BoxArea::Margin, Rml::BoxEdge::Left);
+        const float margin_right = host->GetBox().GetEdge(Rml::BoxArea::Margin, Rml::BoxEdge::Right);
+        if (std::fabs(margin_left - margin_right) > 0.5f) {
+            fail(t, w, "the page box's margins are " + std::to_string(margin_left) + " and " + std::to_string(margin_right));
+        }
+        doc->Close();
+        ctx->Update();
+    }
+
 }
 
 int main(int argc, char** argv) {
@@ -1051,6 +1205,27 @@ int main(int argc, char** argv) {
         }
     }
 
+    // The docked panel's straight edge, docked left and right, at every size and window.
+    for (const char* placement : { "left", "right" }) {
+        oot::ui::shell_model::State shell = oot::ui::shell_model::get();
+        shell.placement = placement;
+        shell.mode = "game";
+        shell.bar = true;
+        oot::ui::shell_model::set(shell);
+        for (float dp : INTERFACE_SIZES) {
+            for (const Window& win : WINDOWS) {
+                const int w = win.launcher ? static_cast<int>(win.w * dp + 0.5f) : win.w;
+                const int h = win.launcher ? static_cast<int>(win.h * dp + 0.5f) : win.h;
+                ctx->SetDimensions(Rml::Vector2i(w, h));
+                ctx->SetDensityIndependentPixelRatio(dp);
+                check_docked_edge(ctx, ui / "shell.rml",
+                                  Where{ std::string("shell.rml (") + placement + ")",
+                                         std::to_string(w) + "x" + std::to_string(h) + " " + percent(dp) }, t);
+                ++t.edges;
+            }
+        }
+    }
+
     // The rows pages, docked in the game and in the launcher's own window. The file is the
     // program's own (--ui-rows-json, after each link); before the first link there is none yet.
     if (!rows_file.empty() && !fs::exists(rows_file)) {
@@ -1094,6 +1269,10 @@ int main(int argc, char** argv) {
                         check_warps(ctx, ui / "warps.rml", width, dp,
                                     Where{ std::string("warps (") + placement + ")",
                                            std::to_string(w) + "x" + std::to_string(h) + " " + percent(dp) }, t);
+                        check_tabs_strip(ctx, ui / "controls.rml", width, dp,
+                                         Where{ std::string("the Controls tabs (") + placement + ")",
+                                                std::to_string(w) + "x" + std::to_string(h) + " " + percent(dp) }, t);
+                        ++t.strips;
                     }
                 }
             }
@@ -1105,7 +1284,7 @@ int main(int argc, char** argv) {
         std::printf("NAVCHECK_FAIL %d problem%s\n", t.failures, t.failures == 1 ? "" : "s");
         return 1;
     }
-    std::printf("NAVCHECK_OK documents=%d elements=%ld moves=%ld rows=%d surveys=%d laid_rows=%ld exempt=%s\n",
-                t.documents, t.elements, t.moves, rows_passed, t.surveys, t.rows_checked, exempt_list.c_str());
+    std::printf("NAVCHECK_OK documents=%d elements=%ld moves=%ld rows=%d surveys=%d laid_rows=%ld edges=%d strips=%d exempt=%s\n",
+                t.documents, t.elements, t.moves, rows_passed, t.surveys, t.rows_checked, t.edges, t.strips, exempt_list.c_str());
     return 0;
 }

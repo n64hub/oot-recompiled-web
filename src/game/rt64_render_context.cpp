@@ -231,6 +231,8 @@ namespace {
     std::atomic<uint64_t> g_card_memory{ 0 };
     std::atomic<int> g_window_width{ 0 };
     std::atomic<int> g_window_height{ 0 };
+    // The window mode last applied (render.h, window_mode_applied): -1 until the first.
+    std::atomic<int> g_window_mode_applied{ -1 };
     std::atomic<bool> g_replan{ false };
     ultramodern::renderer::GraphicsConfig g_applied_config;
     bool g_applied_config_set = false;
@@ -783,6 +785,7 @@ oot::renderer::RT64Context::RT64Context(uint8_t* rdram,
     }
 
     app->setFullScreen(cur_config.wm_option == ultramodern::renderer::WindowMode::Fullscreen);
+    g_window_mode_applied.store(cur_config.wm_option == ultramodern::renderer::WindowMode::Fullscreen ? 1 : 0);
 
     // The card's own memory, which the resolution plan's budget is half of. The configuration
     // above was planned without it (the device did not exist yet), so the first screen update
@@ -1062,6 +1065,10 @@ void oot::renderer::set_picture_inset(int left, int right) {
 void oot::renderer::picture_inset(int& left, int& right) {
     left = g_inset_left.load(std::memory_order_relaxed);
     right = g_inset_right.load(std::memory_order_relaxed);
+}
+
+int oot::renderer::window_mode_applied() {
+    return g_window_mode_applied.load();
 }
 
 void oot::renderer::set_picture(const PictureValues& values) {
@@ -1593,6 +1600,7 @@ bool oot::renderer::RT64Context::update_config(const ultramodern::renderer::Grap
 
     if (new_config.wm_option != old_config.wm_option) {
         app->setFullScreen(new_config.wm_option == ultramodern::renderer::WindowMode::Fullscreen);
+        g_window_mode_applied.store(new_config.wm_option == ultramodern::renderer::WindowMode::Fullscreen ? 1 : 0);
     }
 
     // A CHANGE THAT DRAWS NOTHING DIFFERENTLY PUBLISHES NOTHING (2026-11-20: Downsampling moved

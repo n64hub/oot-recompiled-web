@@ -60,6 +60,11 @@ namespace oot::caption {
     // never activated to get there. The thread that made the window.
     void set_topmost(bool on);
 
+    // THE WINDOW TAKES THE KEYBOARD'S FOCUS (focus_claim.h): in front, active and focused, asked by
+    // the thread that made the window, which is the one Windows lets set its focus. Only after the
+    // person's own Play or Reset. True when Windows gave it all three.
+    bool take_focus();
+
     // The button at a point of the window, given the three rects in that order.
     Button button_at(int x, int y, const Rect (&rects)[3]);
 

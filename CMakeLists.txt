@@ -7,7 +7,7 @@
 
 cmake_minimum_required(VERSION 3.20)
 
-project(OoTRecompiled VERSION 0.6.4 LANGUAGES C CXX)
+project(OoTRecompiled VERSION 0.7.0 LANGUAGES C CXX)
 
 # With Emscripten (emcmake cmake), the game builds as a page for a browser instead: web/page.cmake, BUILDING.md.
 if (EMSCRIPTEN)
@@ -300,6 +300,16 @@ add_custom_command(
     DEPENDS "${CMAKE_SOURCE_DIR}/patches/patches.bin" "${CMAKE_SOURCE_DIR}/tools/embed_binary.py"
     COMMENT "Embedding the patch binary")
 
+# The patch layout: every patch function's and value's name, kind, address and size, read out of the
+# patch ELF, so a save state can carry its patch memory into another build's (src/game/patch_layout.h,
+# the true save states plan, phase 222).
+add_custom_command(
+    OUTPUT "${CMAKE_BINARY_DIR}/generated/patch_layout_generated.h"
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/patch_layout.py"
+            "${CMAKE_SOURCE_DIR}/patches/patches.elf" "${CMAKE_BINARY_DIR}/generated/patch_layout_generated.h"
+    DEPENDS "${CMAKE_SOURCE_DIR}/patches/patches.elf" "${CMAKE_SOURCE_DIR}/tools/patch_layout.py"
+    COMMENT "Writing the patch layout")
+
 add_executable(OoTRecompiled
     src/main/main.cpp
     src/game/register_patches.cpp
@@ -341,10 +351,12 @@ add_executable(OoTRecompiled
     src/ui/ui_settings.cpp
     src/ui/ui_lighting.cpp
     src/ui/ui_controls.cpp
+    src/ui/ui_controls_tabs.cpp
     src/ui/ui_warps.cpp
     src/main/launch.cpp
     src/main/rom_source.cpp
     src/main/reset.cpp
+    src/main/focus_claim.cpp
     src/main/gyro.cpp
     src/main/signature.cpp
     src/main/places.cpp
@@ -360,6 +372,10 @@ add_executable(OoTRecompiled
     src/main/microphone.cpp
     src/main/shots.cpp
     src/game/moments.cpp
+    src/game/savestate.cpp
+    src/game/savestate_file.cpp
+    src/game/patch_layout.cpp
+    "${CMAKE_BINARY_DIR}/generated/patch_layout_generated.h"
     src/game/warp_places.cpp
     src/ui/ui_system.cpp
     ${UI_SHADER_HEADERS}
@@ -584,6 +600,7 @@ add_executable(ui_tests
     src/ui/sound/synth.cpp
     src/ui/sound/game_queue.cpp
     src/ui/ui_gradient.cpp
+    src/ui/ui_controls_tabs.cpp
     "${UI_SHADER_DIR}/ui_tokens.h")
 target_include_directories(ui_tests PRIVATE "${CMAKE_SOURCE_DIR}/src" "${UI_SHADER_DIR}")
 target_compile_definitions(ui_tests PRIVATE OOT_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
@@ -615,6 +632,7 @@ add_executable(ui_navcheck
     src/ui/ui_survey.cpp
     src/ui/ui_moment_row.cpp
     src/ui/ui_text_row.cpp
+    src/ui/ui_controls_tabs.cpp
     "${UI_SHADER_DIR}/ui_tokens.h")
 target_include_directories(ui_navcheck PRIVATE "${CMAKE_SOURCE_DIR}/src" "${UI_SHADER_DIR}")
 # The rows' JSON (ui/models/rows_model.cpp), through the JSON library the runtime vendors.
@@ -685,6 +703,12 @@ add_custom_command(TARGET OoTRecompiled POST_BUILD
     COMMAND "$<TARGET_FILE:OoTRecompiled>" --reset-selftest
     VERBATIM)
 
+# THE GAME'S WINDOW TAKES THE FOCUS AFTER PLAY OR RESET (the owner, 2026-12-17: the controller did
+# nothing until the window was clicked): once it has settled into its mode, once, and never later.
+add_custom_command(TARGET OoTRecompiled POST_BUILD
+    COMMAND "$<TARGET_FILE:OoTRecompiled>" --focus-claim-selftest
+    VERBATIM)
+
 # GYRO AIMING (a player's suggestion, 2026-11-22): the turn summed from made-up gyroscope readings,
 # the profile's settings applied to it, and the rule that drops a turn summed before an aim began.
 add_custom_command(TARGET OoTRecompiled POST_BUILD
@@ -751,6 +775,18 @@ add_custom_command(TARGET OoTRecompiled POST_BUILD
 # the free camera is on, and After a scene only while Scene lets go is on.
 add_custom_command(TARGET OoTRecompiled POST_BUILD
     COMMAND "$<TARGET_FILE:OoTRecompiled>" --camera-selftest
+    VERBATIM)
+
+# The Debugging menu's candidate fixes (2026-12-16) start on, show there and nowhere else, and each
+# reaches its own bit for the patch.
+add_custom_command(TARGET OoTRecompiled POST_BUILD
+    COMMAND "$<TARGET_FILE:OoTRecompiled>" --candidate-fixes-selftest
+    VERBATIM)
+
+# Save states (src/game/savestate.h): the match test, the registers put back, and the state file's round
+# trip and its refusals, in a scratch folder under the system's temporary folder.
+add_custom_command(TARGET OoTRecompiled POST_BUILD
+    COMMAND "$<TARGET_FILE:OoTRecompiled>" --savestate-selftest
     VERBATIM)
 
 # THE ROWS NEVER OVERLAP (the user, 2026-11-20: "it also must work and never overlap in every game

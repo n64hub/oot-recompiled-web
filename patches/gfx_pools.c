@@ -33,7 +33,10 @@
 #include "sys_cfb.h"
 #include "thga.h"
 
-BiggerGfxPool gBiggerGfxPools[2];
+// In a section of their own, which patches.ld pins at a fixed address near the top of patch memory:
+// the game's own memory points into these pools, so a save state stays loadable only while they
+// stay where they were (the true save states plan, phase 222).
+BiggerGfxPool gBiggerGfxPools[2] __attribute__((section(".bss.pools")));
 
 // @recomp Patched to build each frame in the bigger pools above.
 RECOMP_PATCH void Graph_InitTHGA(GraphicsContext* gfxCtx) {

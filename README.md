@@ -41,7 +41,7 @@ License: GPL-3.0 (see `COPYING`)
 
 ## Status
 
-**Version 0.6.4, released, and maintained.** New versions keep coming with fixes, quality of life
+**Version 0.7.0, released, and maintained.** New versions keep coming with fixes, quality of life
 updates and new features. An installed copy fetches and installs them for you once you allow it; a
 portable copy tells you when one is out. What every release changed, and what is being worked on
 next, is on the [roadmap](https://www.ootrecompiled.com/roadmap/).
@@ -67,8 +67,9 @@ that. Bug reports and feature requests are welcome on the website's
 - [Texture packs](https://www.ootrecompiled.com/features/texture-packs/): higher resolution
   textures made by other people, chosen by name in the settings. The one in the pictures is
   [OoT Reloaded](#the-texture-pack).
-- [Saved moments](https://www.ootrecompiled.com/features/saved-moments/): F6 saves the moment you
-  are in and F9 goes back to the newest, with autosaves on a timer and picking up where you left off.
+- [Save states](https://www.ootrecompiled.com/features/saved-moments/): F6 saves the whole game as
+  it stands, mid conversation, in the pause menu or in a cutscene too, and F9 brings back the newest
+  exactly as it was, with autosaves on a timer and picking up where you left off.
 - [Camera](https://www.ootrecompiled.com/features/camera/): a free camera on the right stick, a
   camera set further back or held at one distance, and each stick turning the way you want.
 - [Controllers](https://www.ootrecompiled.com/features/controllers/): Xbox, PlayStation and Switch

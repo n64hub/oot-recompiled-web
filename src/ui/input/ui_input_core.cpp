@@ -27,7 +27,7 @@ namespace oot::ui::input {
         Source& s = sources_[source];
         const Held pressed = held & ~s.held;
         bool spoke = false;
-        for (int a = 0; a <= static_cast<int>(Action::SectionNext); ++a) {
+        for (int a = 0; a <= static_cast<int>(LAST_ACTION); ++a) {
             const Action action = static_cast<Action>(a);
             const Held b = bit(action);
             if (pressed & b) {
@@ -73,6 +73,14 @@ namespace oot::ui::input {
             last_source_ = source;
         }
         s.held = held;
+    }
+
+    bool PointerMoves::moved(int screen_x, int screen_y) {
+        const bool changed = !known_ || screen_x != x_ || screen_y != y_;
+        known_ = true;
+        x_ = screen_x;
+        y_ = screen_y;
+        return changed;
     }
 
     void Stream::forget(int source) {
@@ -125,6 +133,15 @@ namespace oot::ui::input {
         fired.clear();
         for (clock = 4.0; clock < 6.0; clock += 0.01) stream.update(0, Device::Keyboard, bit(Action::Accept), clock);
         check(fired.size() == 1, "accept fires once however long it is held");
+
+        // A tab step (L2, R2, Page Up, Page Down) fires once per press and never repeats.
+        fired.clear();
+        stream.update(0, Device::Keyboard, 0, 6.0);
+        for (clock = 6.0; clock < 7.5; clock += 0.01) stream.update(0, Device::Keyboard, bit(Action::TabNext), clock);
+        check(fired.size() == 1 && fired[0].action == Action::TabNext, "a tab step fires once however long it is held");
+        stream.update(0, Device::Keyboard, 0, 7.5);
+        stream.update(0, Device::Keyboard, bit(Action::TabPrev), 7.6);
+        check(fired.size() == 2 && fired[1].action == Action::TabPrev, "the other tab step fires on its own press");
 
         // A stall between pumps gives one repeat, not a burst.
         fired.clear();
@@ -218,6 +235,29 @@ namespace oot::ui::input {
         check(echoes.echo(3, 1, 1.0 + ECHO_WINDOW * 0.5), "another source inside the window is an echo");
         check(!echoes.echo(3, 1, 1.0 + ECHO_WINDOW * 2.0), "another source after the window is a press");
         check(!echoes.echo(4, 0, 1.0 + ECHO_WINDOW * 2.0), "a different thing is never an echo");
+
+        // The pointer: hidden for every pad, shown for the keyboard and the mouse.
+        check(pointer_shown(Device::Keyboard) && pointer_shown(Device::Mouse), "the keyboard or the mouse hides the pointer");
+        check(!pointer_shown(Device::Xbox) && !pointer_shown(Device::DualSense) && !pointer_shown(Device::DualShock) &&
+              !pointer_shown(Device::Nintendo) && !pointer_shown(Device::OtherPad), "a pad leaves the pointer shown");
+        // A pad's press hides it and a key shows it again, through the stream's last device.
+        Stream pointer(sch, [](Action, Device) {});
+        pointer.update(40, Device::DualSense, bit(Action::Accept), 30.0);
+        check(!pointer_shown(pointer.last()), "a pad's press leaves the pointer shown");
+        pointer.update(0, Device::Keyboard, bit(Action::Down), 30.1);
+        check(pointer_shown(pointer.last()), "a key after a pad leaves the pointer hidden");
+        pointer.update(40, Device::DualSense, 0, 30.2);
+        pointer.update(40, Device::DualSense, bit(Action::Back), 30.3);
+        pointer.note(Device::Mouse);
+        check(pointer_shown(pointer.last()), "the mouse after a pad leaves the pointer hidden");
+
+        // Reports of the pointer moving: the first counts, the same place again does not.
+        PointerMoves moves;
+        check(moves.moved(100, 200), "the first report of the pointer did not count");
+        check(!moves.moved(100, 200), "a report with the pointer where it was counted as the mouse");
+        check(moves.moved(101, 200), "the pointer moving across did not count");
+        check(moves.moved(101, 199), "the pointer moving up did not count");
+        check(!moves.moved(101, 199), "the window moving under a still pointer counted as the mouse");
 
         return ok;
     }

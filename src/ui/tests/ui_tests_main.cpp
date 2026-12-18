@@ -15,6 +15,7 @@
 #include "ui/sound/ui_sound.h"
 #include "ui/sound/game_queue.h"
 #include "ui/ui_gradient.h"
+#include "ui/ui_controls_tabs.h"
 
 #include <cstdio>
 #include <fstream>
@@ -34,6 +35,7 @@ int main() {
     ok = oot::ui::keyboard::selftest(passed) && ok;
     ok = oot::ui::sound::selftest(passed) && ok;
     ok = oot::ui::sound::game::selftest(passed) && ok;
+    ok = oot::ui::controls::tabs::selftest(passed) && ok;
 
     // About's credits (phase 106): every entry of the bundle's license manifest is credited.
     {

@@ -26,6 +26,7 @@
 // happening, which is why the timing counters nothing here reads are kept.
 
 #include "patches.h"
+#include "savestate.h"
 
 #include "array_count.h"
 #include "buffers.h"
@@ -55,6 +56,10 @@ RECOMP_PATCH void Graph_TaskSet00(GraphicsContext* gfxCtx) {
 
         osRecvMesg(&gfxCtx->queue, &msg, OS_MESG_NOBLOCK);
     }
+
+    // @recomp The save state point (patches/savestate.c): the previous frame is drawn and the new
+    // task is not built yet, the one place a state is taken and put back.
+    SaveState_Point();
 
     if (gfxCtx->callback != NULL) {
         gfxCtx->callback(gfxCtx, gfxCtx->callbackParam);

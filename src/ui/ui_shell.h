@@ -33,6 +33,9 @@ namespace oot::ui::shell {
     // The Free camera holds row and the scene candidates reach their settings and the patch's bits,
     // and show where and when they should (--camera-selftest). Returns the exit code.
     int camera_selftest();
+    // The Debugging menu's candidate fixes start on, show only there, and reach their own bits
+    // (--candidate-fixes-selftest). Returns the exit code.
+    int candidate_fixes_selftest();
 
     // Called by the render hook once the device side is up, on the render thread.
     void on_renderer_ready(Rml::RenderInterface* renderer);
@@ -95,7 +98,7 @@ namespace oot::ui::shell {
     // true if the interface wanted it, in which case the game should not also act on it.
     // Default (restore a row's default) and the section changes arrive from the input stream
     // (ui/input/, the menus plan, phase 90); the screens that predate the shell ignore them.
-    enum class Nav { Up, Down, Left, Right, Accept, Back, Clear, Default, SectionPrev, SectionNext };
+    enum class Nav { Up, Down, Left, Right, Accept, Back, Clear, Default, SectionPrev, SectionNext, TabPrev, TabNext };
     bool post_nav(Nav nav);
     // A held direction let go, from the input stream: the About page makes its one move sound here.
     void post_nav_release(Nav nav);

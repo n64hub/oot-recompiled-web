@@ -230,6 +230,11 @@ namespace oot::input {
     // Binds `field` there and takes it off every slot it clashes with, except the keyboard's last Menu
     // key (the menu must always open); returns the slots it was taken off.
     std::vector<BindingSlot> bind_moving(InputBindings& map, bool keyboard, GameInput input, int slot, const Field& field);
+    // A slot's binding replaced: `old_field`, which a bind took off the `taken` slots, goes back to each
+    // one still empty, unless something it clashes with has it now (the owner, 2026-12-16: binding quick
+    // load to Cross took it off A, and moving quick load to Share left A with nothing). Returns the slots
+    // given back.
+    std::vector<BindingSlot> give_back(InputBindings& map, const Field& old_field, const std::vector<BindingSlot>& taken);
 
     // --controls-selftest: a file full of every kind of value including garbage is written at
     // `temp_path`, read back, checked against the clamps, saved and read again. Returns 0 on

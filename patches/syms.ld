@@ -218,3 +218,16 @@ recomp_gyro_aim = 0x8F00018C;
 /* Fire while aiming (patches/fire_aim.c, main/input.h; the user, 2026-11-22): the binding's state
    once a frame, bit 0 held and bit 1 pressed this frame. */
 recomp_fire_aim = 0x8F000190;
+
+/* Whether a second Z press in Switch targeting lets the lock go (the Gameplay row Z again releases,
+   patches/lock_on_release.c): 1 on, 0 the game's rule. Until 2026-12-17 this address was the Debugging
+   menu's candidate fixes as bits. */
+recomp_z_release = 0x8F000194;
+
+/* Save states (patches/savestate.c, src/game/savestate.h; the true save states plan, 2026-12-16):
+   the one point in the frame loop where a state is taken or put back, and the rebuild once after. */
+recomp_savestate_point = 0x8F000198;
+recomp_savestate_rebuild = 0x8F00019C;
+/* Whether a tap of an aimable item's button only takes it out (the Gameplay row Tap takes the item
+ * out, patches/item_ready.c): 1 on, 0 the game's way. */
+recomp_item_ready = 0x8F0001A0;

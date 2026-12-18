@@ -9,6 +9,7 @@
 // header's name is known by its hash, and the runtime's display name says only which release.
 
 #include "game/game.h"
+#include "game/savestate.h"
 
 namespace {
 
@@ -96,6 +97,10 @@ namespace {
         // Through the wrapper above, which deposits what the boot ROM leaves in memory and then
         // runs the ROM's entrypoint.
         .entrypoint = entrypoint,
+
+        // Each game thread as it starts, with the record its registers live in for its whole life:
+        // what a save state keeps and puts back (game/savestate.h).
+        .thread_create_callback = oot::savestate::on_thread_start,
     };
 
 } // namespace

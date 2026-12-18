@@ -10,6 +10,7 @@
 #include "main/microphone.h"
 #include "main/sweep.h"
 #include "game/moments.h"
+#include "game/savestate.h"
 #include "game/room_pieces.h"
 #include "game/rt_state.h"
 #include "ui/ui_controls.h"
@@ -141,6 +142,7 @@ namespace {
     using Screen = oot::ui::shell::Screen;
     using Nav = oot::ui::shell::Nav;
     namespace controls = oot::ui::controls;
+    namespace tabs = oot::ui::controls::tabs;
     namespace devices = oot::input::devices;
     namespace launch = oot::launch;
     namespace caption = oot::caption;
@@ -451,6 +453,7 @@ namespace {
     void reflect_controls();
     void apply_controls_focus();
     void click_pick(const std::string& id);
+    void click_controls_tab(const std::string& id);
     void click_files(const std::string& id);
     void click_moments(const std::string& id);
     void reflect_moments();
@@ -473,6 +476,9 @@ namespace {
     const char* time_label();
     const char* screen_name(Screen screen);
     void apply_rows_focus(Screen screen);
+    // The Debugging page's warning, accepted this run (the router, below).
+    bool debugging_accepted();
+    void accept_debugging();
     // The pages the settings document draws: Settings and the settings split out of it (2026-10-13).
     bool settings_like(Screen screen) {
         return screen == Screen::Settings || screen == Screen::Graphics || screen == Screen::Gameplay ||
@@ -496,7 +502,6 @@ namespace {
     Screen section_root_screen();
     // The two warnings the user asked for on 2026-09-26. Declared here because they are raised
     // from the row handlers well above the confirmation machinery they are built on.
-    void confirm_debugging(Screen back);
     void confirm_play_without_saving(const std::string& problem);
     void confirm_reset(Screen back);
     void confirm_close();
@@ -645,6 +650,11 @@ namespace {
                 }
                 if (id.compare(0, 7, "prompt-") == 0) {
                     click_prompt(id);
+                    return;
+                }
+                // The Controls page's strip: a tab's word, or the key plate either end of it.
+                if (id.compare(0, 5, "ctab-") == 0) {
+                    click_controls_tab(id);
                     return;
                 }
                 const char* prefixes[] = { "row-", "brow-", "crow-" };
@@ -819,7 +829,8 @@ namespace {
         static const int recorder = oot::ui::row_index("recorder");
         static const int length = oot::ui::row_index("recordlength");
         static const int comparison = oot::ui::row_index("comparisonshots");   // 2026-10-09
-        return (row >= 0) && (row == recorder || row == length || row == comparison);
+        return (row >= 0) && (row == recorder || row == length || row == comparison ||
+                              std::strncmp(oot::ui::row_key(row), "fix", 3) == 0);   // a candidate fix (the rule of 2026-10-12)
     }
 
     // COMPARISON SHOTS SHOWS ONLY WHILE SCREENSHOTS IS ON (the user, 2026-10-09: "this being enabled
@@ -832,13 +843,30 @@ namespace {
         return std::strncmp(oot::ui::row_key(row), "hudwake", 7) == 0;
     }
 
-    // THE HUD MENU'S SECTIONS, a divider before the first row of each (2026-10-09): what brings it
-    // back, which parts fade, and the size. Never a row, so nothing focuses it.
+    // THE SECTIONS, a divider before the first row of each, never a row, so nothing focuses it. The HUD
+    // menu's (2026-10-09): what brings it back, which parts fade, the size, the place, the targeting
+    // marks. The Gameplay page's (2026-12-16, when Tap takes the item out joined it): the camera, the
+    // aiming, and the text and sound.
     const char* section_before(Screen screen, const RowSpec& spec) {
-        if (screen != Screen::Hud || spec.kind != RowKind::Setting) {
+        if (spec.kind != RowKind::Setting) {
             return nullptr;
         }
         const std::string key = oot::ui::row_key(spec.setting);
+        if (screen == Screen::Gameplay) {
+            if (key == "camera") {
+                return "Camera";
+            }
+            if (key == "aimaxes") {
+                return "Aiming";
+            }
+            if (key == "textspeed") {
+                return "Text and sound";
+            }
+            return nullptr;
+        }
+        if (screen != Screen::Hud) {
+            return nullptr;
+        }
         if (key == "hudwaketarget" || (key == "hudwakelow" && oot::ui::settings().hud_fade == 2)) {
             return "Comes back for";
         }
@@ -962,15 +990,24 @@ namespace {
             return rows;
         }
         if (screen == Screen::Debug) {
+            // THE WARNING IS THE PAGE until it is accepted, once a run (the owner, 2026-12-16: "make
+            // the confirmation that was normally a modal in-app be just part of the content area and
+            // make that show until they have confirmed/accepted the risks"): one row, the warning
+            // under it, accepting it the row's action.
+            if (!debugging_accepted()) {
+                rows.push_back(RowSpec{ RowKind::Debug, 0 });
+                return rows;
+            }
             // In the order a person meets them: where you are, what is recorded, then the two
-            // ways of looking at the lighting itself.
-            rows.push_back(RowSpec{ RowKind::Warps, 0 });
-            // THE TIME OF DAY, SECOND (the user, 2026-09-30: "lets also move the time out day
-            // outside of warp menu and just make it the second option right below warps item").
-            // It was a row inside the warps document, which meant opening that document to reach
-            // the one control he touches most while testing lighting. Same control, same state,
-            // same apply: only where it is drawn has changed.
-            rows.push_back(RowSpec{ RowKind::TimeOfDay, 0 });
+            // ways of looking at the lighting itself. Before Play only the switches: the rows that
+            // send the game somewhere have no game to send (a row that does nothing is worse than
+            // none, as this project's own settings note says).
+            if (g_game_started) {
+                rows.push_back(RowSpec{ RowKind::Warps, 0 });
+                // THE TIME OF DAY, SECOND (the user, 2026-09-30: "lets also move the time out day
+                // outside of warp menu and just make it the second option right below warps item").
+                rows.push_back(RowSpec{ RowKind::TimeOfDay, 0 });
+            }
             for (int i = 0; i < oot::ui::row_count(); ++i) {
                 if (is_debug_setting(i) && !is_hidden_debug_setting(i, s)) {
                     rows.push_back(RowSpec{ RowKind::Setting, i });
@@ -983,6 +1020,9 @@ namespace {
                 if (is_debug_lighting(i)) {
                     rows.push_back(RowSpec{ RowKind::Lighting, i });
                 }
+            }
+            if (!g_game_started) {
+                return rows;
             }
             rows.push_back(RowSpec{ RowKind::LightingSweep, 0 });
             // THE PAINTED ELEMENTS OF THE ROOMS WHERE THE PLAYER IS (the user, 2026-10-08: "I can
@@ -1070,8 +1110,10 @@ namespace {
             if (s.free_camera != 0) {
                 add("camerahold");
             }
-            for (const char* key : { "cameraaxes", "aimaxes", "aimaxesleft", "cameradistance", "cameradrift",
-                                     "textspeed", "textskip", "lowhealthbeep" }) {
+            // Tap takes the item out and Z again releases with the aiming rows (confirmed by the owner,
+            // 2026-12-16 and 2026-12-17), each group under its title (section_before).
+            for (const char* key : { "cameraaxes", "cameradistance", "cameradrift", "aimaxes", "aimaxesleft", "itemready",
+                                     "zrelease", "textspeed", "textskip", "lowhealthbeep" }) {
                 add(key);
             }
             return rows;
@@ -1131,12 +1173,8 @@ namespace {
         // Lighting, the HUD, Controls and Moments are sections on the dial now (phase 96), so their
         // rows here went; Your files is a page of this section.
         rows.push_back(RowSpec{ RowKind::Files, 0 });
-        // The debug menu, and IN PLAY ONLY. Every row in it asks the game to go somewhere, and
-        // there is no game to send anywhere from the launcher: offering it there would be a menu
-        // whose every row does nothing, which this project's own settings note calls worse than
-        // no menu at all.
+        // Debugging is a section on the dial now (the owner, 2026-12-16), so its row here went.
         if (g_game_started) {
-            rows.push_back(RowSpec{ RowKind::Debug, 0 });
             // RESET, IN PLAY ONLY, beside Quit (the user, 2026-11-22: the Play section it was put in
             // is the launcher's alone, so the in-game menu never showed it).
             rows.push_back(RowSpec{ RowKind::GameReset, 0 });
@@ -1262,17 +1300,17 @@ namespace {
 
     void apply_picture_inset(Screen screen) {
         const int side = oot::ui::settings().menu_side;
-        // THE PICTURE RUNS UNDER THE CUT (phase 96): it moves aside by the docked panel's ground,
-        // so the slanted edge and its gold line lie over the picture, as the decision draws them.
+        // THE PICTURE MOVES ASIDE BY THE WHOLE PANEL (phase 96; straight since 2026-12-17, the owner:
+        // a slant kept the head and the ground's pattern from reaching the panel's edge), its gold line
+        // included, so the line is where the panel and the picture meet.
         const bool panel = (side != 0) && g_game_started && (screen != Screen::None);
         int pixels = 0;
         if (panel) {
-            Rml::Element* ground = (g_shell_doc_for_inset != nullptr) ? g_shell_doc_for_inset->QuerySelector(".sh-ground") : nullptr;
-            float width = (ground != nullptr) ? ground->GetBox().GetSize(Rml::BoxArea::Border).x : 0.0f;
+            Rml::Element* box = (g_shell_doc_for_inset != nullptr) ? g_shell_doc_for_inset->QuerySelector(".sh-panel") : nullptr;
+            float width = (box != nullptr) ? box->GetBox().GetSize(Rml::BoxArea::Border).x : 0.0f;
             if (width <= 0.0f) {
-                // The panel less its cut (tokens.rcss, --panel-width less --cut-edge-width), until
-                // the shell is laid out.
-                width = 580.0f * ((g_context != nullptr) ? g_context->GetDensityIndependentPixelRatio() : 1.0f);
+                // The panel's width (tokens.rcss, --panel-width), until the shell is laid out.
+                width = 640.0f * ((g_context != nullptr) ? g_context->GetDensityIndependentPixelRatio() : 1.0f);
             }
             pixels = std::min(static_cast<int>(std::lround(width)), g_width / 2);
         }
@@ -1399,7 +1437,7 @@ namespace {
             { "framerate", "gauge" }, { "counter", "gauge" }, { "recorder", "film" }, { "recordlength", "timer" },
             { "updates", "download" }, { "autosave", "save" }, { "saveonquit", "save" },
             { "resumeonstart", "rotate-ccw" }, { "cameraaxes", "move-3d" }, { "cameradistance", "camera" },
-            { "cameradrift", "move-3d" }, { "camera", "camera" }, { "aimaxes", "crosshair" }, { "menusound", "volume-2" }, { "menu", "list" }, { "interfacesize", "scaling" },
+            { "cameradrift", "move-3d" }, { "camera", "camera" }, { "aimaxes", "crosshair" }, { "itemready", "crosshair" }, { "zrelease", "crosshair" }, { "menusound", "volume-2" }, { "menu", "list" }, { "interfacesize", "scaling" },
             { "volume", "volume-2" }, { "lowhealthbeep", "volume-2" }, { "texture", "image" }, { "text", "type" },
             { "screenshot", "image" }, { "comparisonshots", "image" }, { "video", "video" },
             { "photomode", "aperture" }, { "photohud", "layers" }, { "mic", "volume-2" },
@@ -1532,9 +1570,17 @@ namespace {
                     row.shape = oot::ui::rows::Action;
                     break;
                 case RowKind::Debug:
-                    row.label = "Debugging";
-                    row.value = "Tools for development, not for playing";
+                    // The Debugging page's warning, as its only row until accepted.
+                    row.label = "Development and debugging tools";
+                    row.value = "Yes, I understand";
                     row.shape = oot::ui::rows::Action;
+                    row.note =
+                        "What is in here is meant for developing and debugging this program, not for playing "
+                        "the game. These tools move the player between places the game never sends them, "
+                        "replace the picture with a single stage of how it was drawn, and write every frame to "
+                        "disk as a file. They can leave the game looking wrong, put you somewhere a save was "
+                        "not meant to happen, and fill a drive. Nothing here is needed to play, and nothing "
+                        "here is supported. Go carefully, and put anything you change back when you are done.";
                     break;
                 case RowKind::TimeOfDay:
                     row.label = "Time of day";
@@ -1575,8 +1621,8 @@ namespace {
                     row.shape = oot::ui::rows::Action;
                     break;
                 case RowKind::Moments:
-                    row.label = "Moments";
-                    row.value = g_game_started ? "Save anywhere, resume there" : "Resume a saved moment";
+                    row.label = "Save states";
+                    row.value = g_game_started ? "Save anywhere, resume there" : "Resume a save state";
                     row.shape = oot::ui::rows::Action;
                     break;
                 // Play and Quit are ACTIONS and are drawn in the action bar below the list (the
@@ -1922,7 +1968,8 @@ namespace {
 
         switch (nav) {
             case Nav::Default: case Nav::SectionPrev: case Nav::SectionNext:
-                return;   // the shell's (phase 96); these older screens have none
+            case Nav::TabPrev: case Nav::TabNext:
+                return;   // the shell's (phase 96), and tabs these older screens have none of
             case Nav::Up:
                 // Off the pair goes to the last ordinary row, not to the other button.
                 if (is_button) {
@@ -2047,7 +2094,10 @@ namespace {
                         show(Screen::Moments);
                         break;
                     case RowKind::Debug:
-                        confirm_debugging(screen);
+                        accept_debugging();
+                        g_focus = 0;
+                        refresh_rows(screen);
+                        apply_rows_focus(screen);
                         break;
                     case RowKind::Warps:
                         show(Screen::Warps);
@@ -2344,7 +2394,7 @@ namespace {
             set_text(g_files_doc, "files-right-label", g_remove_armed ? "Yes, uninstall" : "Uninstall");
             set_text(g_files_doc, "files-foot",
                      g_remove_armed
-                         ? "Uninstall the program? Its Program files folder above is deleted. Your saves and moments, your ROM, texture packs, mods, settings and controls all stay where they are"
+                         ? "Uninstall the program? Its Program files folder above is deleted. Your saves and save states, your ROM, texture packs, mods, settings and controls all stay where they are"
                          : "Click a row, or its Open, to open that folder");
         }
         else {
@@ -2530,9 +2580,9 @@ namespace {
     // A CONFIRMATION ANY PART OF THE INTERFACE CAN ASK FOR, on this same document.
     //
     // Added 2026-09-26 for the two the user asked for: one on the way into the Debugging menu
-    // ("it must say that these features are meant for debugging development only and that users
-    // must use caution before proceeding") and one on the frame recorder ("an additional warning
-    // and confirmation about the space this feature takes up").
+    // (since 2026-12-16 the warning is that page's own row instead, at the owner's word) and one on
+    // the frame recorder ("an additional warning and confirmation about the space this feature
+    // takes up").
     //
     // ON THIS DOCUMENT AND NOT A SECOND ONE. The first run questions already had a case, a title,
     // a question, a detail, two labeled buttons and a foot, which is exactly what a confirmation
@@ -2618,7 +2668,7 @@ namespace {
         c.detail = "The saves folder cannot be reached:";
         c.detail_path = seam == std::string::npos ? problem : problem.substr(0, seam);
         c.detail_more = why + "If it is on a drive that is not connected, connect it and press Play "
-                        "again. Playing now starts the game without your saves and moments, and "
+                        "again. Playing now starts the game without your saves and save states, and "
                         "anything saved this time is deleted when you quit.";
 #ifndef __EMSCRIPTEN__
         // Not on a page, which has no folder picker (row_has_change).
@@ -2652,15 +2702,15 @@ namespace {
         c.question = "Save to this folder from now on?";
         c.from_path = utf8(move.from);
         c.from_note = !move.from_problem.empty() ? "Out of reach, so nothing can be copied from it. Left as it is."
-                    : move.from_has_files        ? "Your saves and moments. Left here as they are."
+                    : move.from_has_files        ? "Your saves and save states. Left here as they are."
                                                  : "Holds no saves yet. Left as it is.";
         c.to_path = utf8(move.to);
         if (move.to_has_files) {
             c.to_note = "Already holds files, so it is used as it is and nothing is copied into it.";
         }
         else if (move.copies()) {
-            c.to_note = move.made_inside ? "Made inside the folder you picked, and your saves and moments are copied into it."
-                                         : "Holds no files, so your saves and moments are copied into it.";
+            c.to_note = move.made_inside ? "Made inside the folder you picked, and your saves and save states are copied into it."
+                                         : "Holds no files, so your saves and save states are copied into it.";
         }
         else {
             c.to_note = move.made_inside ? "Made inside the folder you picked. Nothing is copied into it."
@@ -2694,32 +2744,6 @@ namespace {
         g_files_keep_place = !then_play;
     }
 
-    // THE WAY INTO THE DEBUGGING MENU, and the warning is the door rather than a line of small
-    // print inside it (the user, 2026-09-26: "before opening it, it must say that these features
-    // are meant for debugging development only and that users must use caution when proceeding").
-    void confirm_debugging(Screen back) {
-        Confirm c;
-        c.title = "Debugging";
-        c.question = "Open the development and debugging tools?";
-        c.detail =
-            "What is in here is meant for developing and debugging this program, not for playing "
-            "the game. These tools move the player between places the game never sends them, "
-            "replace the picture with a single stage of how it was drawn, and write every frame to "
-            "disk as a file. They can leave the game looking wrong, put you somewhere a save was "
-            "not meant to happen, and fill a drive. Nothing here is needed to play, and nothing "
-            "here is supported. Go carefully, and put anything you change back when you are done.";
-        c.no_label = "No, go back";
-        c.yes_label = "Yes, I understand";
-        c.foot = "The lighting and the settings menus hold everything meant for playing";
-        c.back = back;
-        c.answered = [](bool yes) {
-            if (yes) {
-                show(Screen::Debug);
-            }
-        };
-        ask_confirm(std::move(c));
-    }
-
     // RESET (a player's suggestion, 2026-11-22): the program closes as Quit closes it, keeping a
     // moment first when Save on quit is on (the owner, 2026-11-22), and starts again straight into
     // the game's opening (main/reset.h). No is the default answer: this ends the play in progress.
@@ -2730,13 +2754,13 @@ namespace {
         c.question = "Reset the game?";
         c.detail = std::string("The program closes and starts again straight into the game's opening, as a console's "
                                "reset button would. ") +
-                   (keeps ? "Save on quit is on, so a moment of where you are now is kept first, as it is when you "
+                   (keeps ? "Save on quit is on, so a save state of where you are now is kept first, as it is when you "
                             "close the window. "
                           : "Anything since your last save is lost. ") +
                    "Resume on start sits this one start out and stays as you set it.";
         c.no_label = "No, keep playing";
         c.yes_label = "Yes, reset";
-        c.foot = "Your saves and moments stay as they are";
+        c.foot = "Your saves and save states stay as they are";
         c.back = back;
         c.answered = [](bool yes) {
             if (yes) {
@@ -3501,6 +3525,10 @@ namespace {
         if (g_controls_doc == nullptr) {
             return;
         }
+        // The strip shows the focus on its chosen word (controls.rcss), as a row shows it on its slot.
+        if (Rml::Element* strip = g_controls_doc->GetElementById("controls-tabs")) {
+            strip->SetClass("on", g_cfocus == tabs::STRIP);
+        }
         // The template's rows carry their focus in the model; the bindings, as a class.
         oot::ui::rows::focus(oot::ui::rows::List::ControlsTop, g_cfocus);
         oot::ui::rows::focus(oot::ui::rows::List::ControlsFoot, g_cfocus);
@@ -3522,6 +3550,34 @@ namespace {
         }
     }
 
+    // THE STRIP OF TABS (ui_controls_tabs.h; design-canvas://c9ead43b-181b-4e8d-b2e3-551c4a72de27, A):
+    // the previous tab's key on its plate, the device's tabs as words, the next tab's key, the keys
+    // named for the device in use by the prompts' own table. Written whole only when the tabs or the
+    // keys change (a pad comes or goes, another device speaks); otherwise only its classes move, so the
+    // lime bar grows out under the word it moves to rather than appearing there.
+    std::string g_tabs_written;
+
+    void draw_controls_tabs() {
+        Rml::Element* strip = (g_controls_doc != nullptr) ? g_controls_doc->GetElementById("controls-tabs") : nullptr;
+        if (strip == nullptr) {
+            return;
+        }
+        namespace pr = oot::ui::prompts;
+        const pr::Family family = pr::family_of(oot::ui::input::last_device());
+        const std::vector<tabs::Group> groups = controls::groups();
+        const std::string rml = tabs::strip_rml(groups, pr::glyph_for(family, pr::Action::TabPrev).key,
+                                                pr::glyph_for(family, pr::Action::TabNext).key);
+        if (rml != g_tabs_written) {
+            strip->SetInnerRML(rml);
+            g_tabs_written = rml;
+        }
+        for (size_t i = 0; i < groups.size(); ++i) {
+            if (Rml::Element* tab = g_controls_doc->GetElementById("ctab-" + std::to_string(i))) {
+                tab->SetClass("in", groups[i] == controls::group());
+            }
+        }
+    }
+
     // Build the rows from the model. Rebuilt whole on every change, which at the rate a person
     // presses keys costs nothing and keeps one path rather than a fast path and a slow one that
     // have to agree.
@@ -3538,6 +3594,7 @@ namespace {
         // (ui_controls.h, top_views); only the bindings, with their two columns, are drawn here.
         oot::ui::rows::set(oot::ui::rows::List::ControlsTop, controls::top_views());
         oot::ui::rows::set(oot::ui::rows::List::ControlsFoot, controls::foot_views());
+        draw_controls_tabs();
         std::string rml;
         bool headed = false;
         for (int i = 0; i < controls::row_count(); ++i) {
@@ -3559,19 +3616,17 @@ namespace {
                 // and it is display: block, which turned this row from a flex row into a stack
                 // and left the names sitting well left of the columns they name. The rest of that
                 // story is in controls.rcss beside the rule.
-                rml += "<div class=\"row cols\"><span class=\"label\">N64 control</span>"
-                       "<span class=\"slots\"><span class=\"slot\">Binding</span>"
+                // Named for the tab: the game's buttons are the N64's, the rest the program's.
+                rml += "<div class=\"row cols\"><span class=\"label\">" + escape(tabs::column_name(controls::group())) +
+                       "</span><span class=\"slots\"><span class=\"slot\">Binding</span>"
                        "<span class=\"slot\">Alternate</span></span></div>";
             }
 
-            // A section of its own begins here (Photo mode, 2026-10-09): a divider that is markup,
-            // not a row, so the selection never lands on it; its badge while the row is Off.
-            const std::string section = controls::section_before(i);
-            if (!section.empty()) {
-                const std::string section_badge = controls::section_badge(i);
-                rml += "<div class=\"divider\"><span class=\"divider-label\">" + escape(section) + "</span>" +
-                       (section_badge.empty() ? std::string() : "<span class=\"badge\">" + escape(section_badge) + "</span>") +
-                       "</div>";
+            // Photo mode's badge while its row is Off (2026-10-09), on a divider that is markup, not a
+            // row, so the selection never lands on it. The tab names the group, so the divider does not.
+            const std::string section_badge = controls::section_badge(i);
+            if (!section_badge.empty()) {
+                rml += "<div class=\"divider\"><span class=\"badge\">" + escape(section_badge) + "</span></div>";
             }
 
             // The badge, while the settings row this control needs is Off (2026-10-09).
@@ -3704,6 +3759,39 @@ namespace {
         }
     }
 
+    // ANOTHER TAB (ui_controls_tabs.h), from L2 and R2, Page Up and Page Down, Left and Right on the
+    // strip, or a click: its rows replace the last tab's from the top of the list, the focus stays on
+    // the strip when it was there and otherwise takes the new tab's first row, on its first slot.
+    void controls_tab_shown() {
+        if (g_cfocus != tabs::STRIP) {
+            g_cfocus = controls::row_count() > 1 ? 1 : 0;
+        }
+        g_cslot = 0;
+        reflect_controls();
+        if (Rml::Element* scroller = (g_controls_doc != nullptr) ? g_controls_doc->GetElementById("controls-rows") : nullptr) {
+            scroller->SetScrollTop(0.0f);
+        }
+        apply_controls_focus();
+    }
+
+    void click_controls_tab(const std::string& id) {
+        if (g_screen != Screen::Controls || g_capture_open) {
+            return;
+        }
+        if (id == "ctab-prev" || id == "ctab-next") {
+            controls::step_group(id == "ctab-next" ? 1 : -1);
+        }
+        else {
+            const int index = std::atoi(id.c_str() + 5);
+            const std::vector<tabs::Group> groups = controls::groups();
+            if (index < 0 || index >= static_cast<int>(groups.size())) {
+                return;
+            }
+            controls::show_group(groups[static_cast<size_t>(index)]);
+        }
+        controls_tab_shown();
+    }
+
     void controls_nav(Nav nav) {
         if (g_capture_open && !g_capture_settling) {
             // A capture is listening: no way out but a press or a cancel. A keyboard capture
@@ -3718,17 +3806,27 @@ namespace {
         if (count == 0) {
             return;
         }
+        // On the strip, Left and Right step the tabs and nothing else acts but Back.
+        const bool on_strip = g_cfocus == tabs::STRIP;
+        if (on_strip && (nav == Nav::Left || nav == Nav::Right)) {
+            nav = nav == Nav::Right ? Nav::TabNext : Nav::TabPrev;
+        }
+        if (on_strip && (nav == Nav::Accept || nav == Nav::Clear)) {
+            return;
+        }
         const controls::Row r = controls::row(g_cfocus);
 
         switch (nav) {
             case Nav::Default: case Nav::SectionPrev: case Nav::SectionNext:
                 return;   // the shell's (phase 96); these older screens have none
-            case Nav::Up:
-                g_cfocus = (g_cfocus + count - 1) % count;
-                apply_controls_focus();
+            case Nav::TabPrev:
+            case Nav::TabNext:
+                controls::step_group(nav == Nav::TabNext ? 1 : -1);
+                controls_tab_shown();
                 break;
+            case Nav::Up:
             case Nav::Down:
-                g_cfocus = (g_cfocus + 1) % count;
+                g_cfocus = tabs::next_focus(g_cfocus, nav == Nav::Down ? 1 : -1, count);
                 apply_controls_focus();
                 break;
             case Nav::Left:
@@ -4582,7 +4680,10 @@ namespace {
                 show(Screen::None);
             }
             else {
-                g_launch_note = "Resumes " + moment_slot_name(g_mfocus) + " once the game has loaded a file";
+                // A save state is put back at the first quiet frame of the boot; a save loaded to its place
+                // only waits for a file to be loaded, as it always did.
+                g_launch_note = "Resumes " + moment_slot_name(g_mfocus) +
+                                (oot::savestate::restore_pending() ? " as the game starts" : " once the game has loaded a file");
                 show(Screen::Launch);
             }
         }
@@ -4610,7 +4711,7 @@ namespace {
                 break;
             case oot::moments::Move::NothingThere:
             case oot::moments::Move::Failed:
-                oot::moments::notice("The moment could not be moved");
+                oot::moments::notice("The save state could not be moved");
                 break;
         }
         reflect_moments();
@@ -4632,10 +4733,7 @@ namespace {
             apply_moments_focus();
             return;
         }
-        std::error_code ec;
-        std::filesystem::remove(oot::moments::slot_file(g_mfocus, ".moment"), ec);
-        std::filesystem::remove(oot::moments::slot_file(g_mfocus, ".png"), ec);
-        std::filesystem::remove(oot::moments::slot_file(g_mfocus, ".rgba"), ec);
+        oot::moments::remove_slot(g_mfocus);
         std::fprintf(stderr, "MOMENT_DELETED %d\n", g_mfocus);
         g_moment_delete_armed = false;
         reflect_moments();
@@ -4959,7 +5057,8 @@ namespace {
         }
         switch (nav) {
             case Nav::Default: case Nav::SectionPrev: case Nav::SectionNext:
-                return;   // the shell's (phase 96); these older screens have none
+            case Nav::TabPrev: case Nav::TabNext:
+                return;   // the shell's (phase 96), and tabs these older screens have none of
             // The remembered focus is the WARP list's, so the time row does not write to it: a
             // -1 stored there would be clamped back to the first region and lose the place the
             // person was at before they reached up to change the clock.
@@ -5255,6 +5354,14 @@ namespace {
 
     Rml::ElementDocument* g_shell_doc = nullptr;
     menu::Router g_router{ menu::Mode::Launcher };
+
+    bool debugging_accepted() {
+        return g_router.debugging_accepted();
+    }
+
+    void accept_debugging() {
+        g_router.accept_debugging();
+    }
     // The screen whose page is in the box: the screen itself, or, while a dialog is up, the page
     // the dialog was raised over.
     Screen g_page = Screen::None;
@@ -5279,7 +5386,7 @@ namespace {
         { menu::Section::Hud,       "hud",       "HUD",       "layers",    Screen::Hud },
         { menu::Section::Controls,  "controls",  "Controls",  "gamepad-2", Screen::Controls },
         { menu::Section::Capture,   "capture",   "Capture",   "video",     Screen::Capture },
-        { menu::Section::Moments,   "moments",   "Moments",   "aperture",  Screen::Moments },
+        { menu::Section::Moments,   "moments",   "Save states", "aperture",  Screen::Moments },
         { menu::Section::Debugging, "debugging", "Debugging", "bug",       Screen::Debug },
         { menu::Section::About,     "about",     "About",     "info",      Screen::About },
     };
@@ -5792,9 +5899,6 @@ namespace {
         if (!section_of(screen, section, page)) {
             return;
         }
-        if (section == menu::Section::Debugging) {
-            g_router.unlock_debugging();
-        }
         if (!g_router.open() || g_router.section() != section || (page == menu::Page::Root && g_router.depth() > 0)) {
             g_router.open_on(section);
         }
@@ -6087,10 +6191,15 @@ namespace {
             // Shown again while already open (a refresh), the person's selection and place stay.
             if (previous != Screen::Controls) {
                 controls::select_in_use(oot::ui::input::last_pad_instance());
-                g_cfocus = 0;
-                g_cslot = 0;
+                // THE PAGE OPENS ON IN GAME WITH A FOCUSED (design-canvas c9ead43b): the first tab's
+                // first row, the list at its top.
+                controls::show_group(tabs::Group::Game);
+                g_cfocus = controls::row_count() > 1 ? 1 : 0;
+                controls_tab_shown();
             }
-            reflect_controls();
+            else {
+                reflect_controls();
+            }
         }
 
         if (previous == Screen::Controls && screen == Screen::None) {
@@ -6379,6 +6488,13 @@ namespace {
             case Nav::SectionPrev:
             case Nav::SectionNext:
                 snd::play(snd::Cue::Move);
+                break;
+            // Only where there are tabs (the Controls page's strip): elsewhere the keys do nothing.
+            case Nav::TabPrev:
+            case Nav::TabNext:
+                if (g_screen == Screen::Controls && !g_capture_open) {
+                    snd::play(snd::Cue::Move);
+                }
                 break;
             case Nav::Left:
             case Nav::Right:
@@ -6701,6 +6817,86 @@ namespace oot::ui::shell {
         return 0;
     }
 
+    // THE CANDIDATE FIXES (2026-12-16): every row whose key begins with "fix", read from the table rather
+    // than listed here, starts on, is on the Debugging menu and no other page, and its row reaches its
+    // setting. There may be none while no fix is being tried. A switch once confirmed is on its real page
+    // and off Debugging. No window (--candidate-fixes-selftest).
+    int candidate_fixes_selftest() {
+        int failures = 0;
+        const auto expect = [&failures](bool ok, const char* what) {
+            if (!ok) {
+                std::fprintf(stderr, "CANDIDATE_FIXES_SELFTEST_FAILED: %s\n", what);
+                ++failures;
+            }
+        };
+        const auto shows = [](Screen screen, const oot::ui::Settings& s, int row) {
+            for (const RowSpec& spec : rows_for(screen, s)) {
+                if (spec.kind == RowKind::Setting && spec.setting == row) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        const Screen elsewhere[] = { Screen::Settings, Screen::Gameplay, Screen::Graphics, Screen::Hud, Screen::Lighting,
+                                     Screen::Moments, Screen::Controls, Screen::Capture, Screen::Photo, Screen::Video,
+                                     Screen::Launch };
+
+        oot::ui::Settings s{};
+        oot::ui::clamp(s);
+        // THE WARNING FIRST (the owner, 2026-12-16): until it is accepted the Debugging page is that one
+        // row and nothing else; accepted, its tools show.
+        {
+            const auto gate = rows_for(Screen::Debug, s);
+            expect(gate.size() == 1 && gate.front().kind == RowKind::Debug, "the Debugging page does not open on its warning");
+        }
+        accept_debugging();
+        for (int row = 0; row < oot::ui::row_count(); ++row) {
+            if (std::strncmp(oot::ui::row_key(row), "fix", 3) != 0) {
+                continue;
+            }
+            expect(oot::ui::get_row(s, row) == 1, "a candidate does not start on");
+            expect(shows(Screen::Debug, s, row), "a candidate is not on the Debugging menu");
+            for (Screen screen : elsewhere) {
+                expect(!shows(screen, s, row), "a candidate shows on a page other than Debugging");
+            }
+            oot::ui::Settings one = s;
+            oot::ui::set_row(one, row, 0);
+            expect(oot::ui::get_row(one, row) == 0, "a candidate's row does not reach its setting");
+        }
+
+        // A CONFIRMED SWITCH LEAVES DEBUGGING (the rule of 2026-10-12), for a Gameplay row under Aiming:
+        // Tap takes the item out (confirmed 2026-12-16) off by default so the released behavior stays,
+        // and Z again releases (confirmed 2026-12-17) on, as the owner tested it.
+        const auto aiming_row = [&](const char* key, int starts, const char* name) {
+            const std::string what = std::string(name) + " ";
+            const int row = oot::ui::row_index(key);
+            expect(row >= 0 && oot::ui::get_row(s, row) == starts, (what + "does not start as it should").c_str());
+            expect(shows(Screen::Gameplay, s, row), (what + "is not on the Gameplay page").c_str());
+            expect(!shows(Screen::Debug, s, row), (what + "is still on the Debugging page").c_str());
+            const char* title = nullptr;
+            for (const RowSpec& spec : rows_for(Screen::Gameplay, s)) {
+                if (const char* section = section_before(Screen::Gameplay, spec)) {
+                    title = section;
+                }
+                if (spec.kind == RowKind::Setting && spec.setting == row) {
+                    break;
+                }
+            }
+            expect(title != nullptr && std::strcmp(title, "Aiming") == 0, (what + "is not under Aiming").c_str());
+        };
+        aiming_row("itemready", 0, "Tap takes the item out");
+        aiming_row("zrelease", 1, "Z again releases");
+        // Triggers hold past half (confirmed 2026-12-17) is how a trigger reads now, with no row at all.
+        expect(oot::ui::row_index("fixzrelease") < 0 && oot::ui::row_index("fixtriggerhold") < 0,
+               "a confirmed Z switch is still in the settings table");
+
+        if (failures != 0) {
+            return 1;
+        }
+        std::printf("CANDIDATE_FIXES_SELFTEST_OK\n");
+        return 0;
+    }
+
     // THE ROWS DUMP (the menus plan, phase 95): every rows document's rows, under the defaults and
     // under the choices that bring rows in and take them away, one line a row. Taken before and
     // after a change to how rows are drawn, the two files must be identical. Reads the tables
@@ -6780,7 +6976,6 @@ namespace oot::ui::shell {
             controls::gyro_sensitivity_view(44, controls::RowKind::GyroSensitivityY, oot::input::MAX_GYRO_SENSITIVITY_PERCENT),
             controls::gyro_axes_view(45, oot::input::GYRO_AXES_COUNT - 1),
             controls::rumble_view(46, true, false), controls::reset_view(47) };
-        controls::head_foot(foot, true);
         controls_line("controls-foot-rows", oot::ui::rows::List::ControlsFoot, foot);
         std::fclose(out);
         std::printf("ROWS_JSON_OK %s\n", path.c_str());
@@ -7040,6 +7235,7 @@ namespace oot::ui::shell {
         if (device != g_prompt_device) {
             g_prompt_device = device;
             refresh_shell();
+            draw_controls_tabs();   // the strip's L2 and R2 plates, named for the device in use
         }
 
         if (g_screen == Screen::Launch) {

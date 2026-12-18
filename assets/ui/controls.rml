@@ -4,12 +4,13 @@
     <link type="text/rcss" href="tokens.rcss"/>
     <link type="text/rcss" href="case.rcss"/>
     <link type="text/rcss" href="controls.rcss"/>
+    <link type="text/rcss" href="prompts.rcss"/>
     <link type="text/rcss" href="mark.rcss"/>
     <link type="text/rcss" href="window.rcss"/>
 </head>
 <body>
     <div class="scrim">
-        <div class="case">
+        <div class="case" data-model="rows">
 
             <div class="lid stacked">
                 <div class="lid-top">
@@ -25,11 +26,13 @@
             </div>
 
             <!-- The rows are built at runtime from the device list and the live bindings
-                 (src/ui/ui_controls.cpp): the device row, one row per game input with its two
-                 slots, then the deadzone, rumble and reset rows. The document holds no names
-                 of its own, so the order on screen is the order in the bindings file. -->
-            <div class="rows long" id="controls-rows" data-model="rows">
-                <div id="controls-top"></div>
+                 (src/ui/ui_controls.cpp): the device row and the strip of tabs, pinned, then the
+                 shown tab's rows in the list that scrolls: a row per control with its two slots,
+                 or a pad's deadzone, gyro and rumble, and Reset under every tab. The document holds
+                 no names of its own, so the order on screen is the order in the bindings file. -->
+            <div id="controls-top"></div>
+            <div class="tabs" id="controls-tabs"></div>
+            <div class="rows long" id="controls-rows">
                 <div id="controls-bindings"></div>
                 <div id="controls-foot-rows"></div>
             </div>

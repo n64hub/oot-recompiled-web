@@ -4,7 +4,7 @@
     <link type="text/rcss" href="tokens.rcss"/>
     <link type="text/rcss" href="medallion.rcss"/>
     <link type="text/rcss" href="mark.rcss"/>
-    <link type="text/rcss" href="cut.rcss"/>
+    <link type="text/rcss" href="survey.rcss"/>
     <link type="text/rcss" href="splash.rcss"/>
 </head>
 <!-- THE SPLASH (the menus plan, phase 99; the user, 2026-10-12: "Loading for a few seconds

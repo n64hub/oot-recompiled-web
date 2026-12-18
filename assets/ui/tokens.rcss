@@ -137,9 +137,6 @@ body
 	 * The Medallion layout (docked left and right, the launcher), from the decision's snapshot.
 	 */
 	--panel-width: 640dp;
-	--cut-ground: #10171a;
-	--cut-light: #c9a227;
-	--cut-edge-width: 60dp;
 	--survey-width: 1280dp;
 	--survey-height: 1080dp;
 	--dial-height: 250dp;
@@ -213,7 +210,6 @@ body
 	--host-top: 44dp;
 	--host-side: 64dp;
 	--host-side-docked: 34dp;
-	--host-side-cut: 96dp;
 	--host-bottom: 18dp;
 	/* A page narrower than this stacks its rows' label and value (rows::stacked). */
 	--rows-stack-below: 720dp;
@@ -361,6 +357,10 @@ body
 	 */
 	--case-max-height: 78%;
 	--slot-width: 150dp;
+	/* The Controls page's strip of tabs (design-canvas c9ead43b, A): a plate's height, its lime bar
+	 * reaching below the strip's hairline by its own depth less a pixel. */
+	--tabs-height: 54dp;
+	--tab-bar-drop: -2dp;
 	--scroll: 6dp;
 	--thumb-width: 80dp;
 	--thumb-height: 60dp;

@@ -46,10 +46,16 @@ static u32 LightList_SceneLights(PlayState* play) {
 }
 
 // @recomp Publishes the context when a scene's light list is made.
+// The scene's light list, its environment and its light mode, bound for the renderer: as a scene's
+// init binds them, and again after a save state is put back (patches/savestate.c).
+void LightList_Bind(PlayState* play) {
+    recomp_light_context((u32)&play->lightCtx, (u32)&play->envCtx.lightSettings, (u32)&play->envCtx.lightMode,
+                         LightList_SceneLights(play));
+}
+
 RECOMP_PATCH void LightContext_InitList(PlayState* play, LightContext* lightCtx) {
     lightCtx->listHead = NULL;
-    recomp_light_context((u32)lightCtx, (u32)&play->envCtx.lightSettings, (u32)&play->envCtx.lightMode,
-                         LightList_SceneLights(play));
+    LightList_Bind(play);
 }
 
 // @recomp Withdraws it when the list is torn down, so nothing reads a scene that is gone.

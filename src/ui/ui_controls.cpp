@@ -28,6 +28,7 @@ namespace oot::ui::controls {
         std::vector<Device> g_devices;
         int g_device = 0;
         std::vector<Row> g_rows;
+        tabs::Group g_group = tabs::Group::Game;
 
         // The stick deadzone row's step, and the gyro sensitivity row's, in percent.
         constexpr int DEADZONE_STEP = 5;
@@ -70,20 +71,19 @@ namespace oot::ui::controls {
 
         InputBindings current_bindings(const Bindings& all, Profile& own);
 
+        // The Device row, the shown tab's rows, then Reset: a tab of bindings holds its controls in the
+        // order of the enumeration, and the Controller tab a pad's own settings.
         void rebuild_rows() {
+            g_group = tabs::shown(g_group, is_pad(g_device));
             g_rows.clear();
             g_rows.push_back(Row{ RowKind::Device, GameInput::A });
-            // The game's and the program's controls first, then Photo mode's section (2026-10-09),
-            // whatever their order in the enumeration, which appending keeps.
-            for (int pass = 0; pass < 2; ++pass) {
-                for (int i = 0; i < INPUT_COUNT; ++i) {
-                    const GameInput input = static_cast<GameInput>(i);
-                    if (is_photo_input(input) == (pass == 1)) {
-                        g_rows.push_back(Row{ RowKind::Binding, input });
-                    }
+            for (int i = 0; i < INPUT_COUNT; ++i) {
+                const GameInput input = static_cast<GameInput>(i);
+                if (g_group != tabs::Group::Controller && tabs::group_of(input) == g_group) {
+                    g_rows.push_back(Row{ RowKind::Binding, input });
                 }
             }
-            if (is_pad(g_device)) {
+            if (g_group == tabs::Group::Controller) {
                 g_rows.push_back(Row{ RowKind::Deadzone, GameInput::A });
                 // Gyro aiming, for a pad with a gyroscope; Gyro look, its sensitivity and axes while it is on.
                 if (devices::pad_has_gyro(pad_slot_of(g_device))) {
@@ -372,19 +372,13 @@ namespace oot::ui::controls {
         return line;
     }
 
-    std::string section_before(int index) {
+    std::string section_badge(int index) {
         if (!valid(index)) {
             return "";
         }
         const Row& r = g_rows[static_cast<size_t>(index)];
-        return (r.kind == RowKind::Binding && r.input == GameInput::PhotoMode) ? "Photo mode" : "";
-    }
-
-    std::string section_badge(int index) {
-        if (section_before(index).empty()) {
-            return "";
-        }
-        return photo_mode_enabled() ? "" : "Needs Photo mode on";
+        const bool switch_row = r.kind == RowKind::Binding && r.input == GameInput::PhotoMode;
+        return (switch_row && !photo_mode_enabled()) ? "Needs Photo mode on" : "";
     }
 
     std::string idle_note() {
@@ -587,9 +581,6 @@ namespace oot::ui::controls {
                         break;
                 }
             }
-            if (!top) {
-                head_foot(out, is_pad(g_device));
-            }
             return out;
         }
     }
@@ -602,52 +593,77 @@ namespace oot::ui::controls {
         return views(false);
     }
 
-    void head_foot(std::vector<rows::Row>& foot, bool pad) {
-        if (!foot.empty()) {
-            foot.front().section = pad ? "Controller" : "Keyboard";
-        }
+    std::vector<tabs::Group> groups() {
+        return tabs::groups(is_pad(g_device));
     }
 
-    int foot_selftest() {
+    tabs::Group group() {
+        return g_group;
+    }
+
+    void show_group(tabs::Group group) {
+        g_group = group;
+        rebuild_rows();
+    }
+
+    void step_group(int direction) {
+        show_group(tabs::step(g_group, direction, is_pad(g_device)));
+    }
+
+    int tabs_selftest() {
         int failures = 0;
         const auto expect = [&failures](bool ok, const char* what) {
             if (!ok) {
-                std::fprintf(stderr, "CONTROLS_FOOT_SELFTEST_FAILED: %s\n", what);
+                std::fprintf(stderr, "CONTROLS_TABS_SELFTEST_FAILED: %s\n", what);
                 ++failures;
             }
         };
-        const auto only_first_headed = [](const std::vector<rows::Row>& foot) {
-            for (size_t i = 1; i < foot.size(); ++i) {
-                if (!foot[i].section.empty()) {
+        // Each tab's rows as drawn: Device first, Reset last, and between them the tab's own controls
+        // in the order of the enumeration, or none at all.
+        const auto holds = [](tabs::Group g) {
+            if (row_count() < 2 || row(0).kind != RowKind::Device || row(row_count() - 1).kind != RowKind::Reset) {
+                return false;
+            }
+            int last = -1;
+            for (int i = 1; i < row_count() - 1; ++i) {
+                const Row r = row(i);
+                const int input = static_cast<int>(r.input);
+                if (r.kind != RowKind::Binding || tabs::group_of(r.input) != g || input <= last) {
                     return false;
                 }
+                last = input;
             }
             return true;
         };
 
-        // The page as drawn for the keyboard, the only device a self-test has: Reset to defaults
-        // alone below the bindings, under its own heading rather than Photo mode's.
+        // The keyboard, the only device a self-test has.
         refresh();
-        const std::vector<rows::Row> keyboard = foot_views();
-        expect(!keyboard.empty() && keyboard.front().label == "Reset to defaults",
-               "the keyboard's rows below the bindings are not Reset to defaults");
-        expect(!keyboard.empty() && keyboard.front().section == "Keyboard",
-               "the keyboard's Reset to defaults has no Keyboard heading");
-        expect(only_first_headed(keyboard), "a keyboard row below the first has a heading");
-
-        // A pad's rows, deadzone first: one Controller heading over all of them.
-        std::vector<rows::Row> pad = { deadzone_view(1, oot::input::DEFAULT_DEADZONE_PERCENT), gyro_view(2, true),
-                                       rumble_view(3, true, true), reset_view(4) };
-        head_foot(pad, true);
-        expect(pad.front().section == "Controller", "Stick deadzone has no Controller heading");
-        expect(only_first_headed(pad), "a pad row below Stick deadzone has a heading of its own");
-
-        std::vector<rows::Row> none;
-        head_foot(none, true);
-        expect(none.empty(), "an empty list gained a row");
+        select_in_use(-1);
+        expect(groups().size() == 3, "the keyboard does not have three tabs");
+        for (const tabs::Group g : groups()) {
+            show_group(g);
+            expect(group() == g, "a tab asked for is not the one shown");
+            expect(holds(g), "a tab's rows are not Device, its own controls in order, then Reset");
+        }
+        show_group(tabs::Group::Game);
+        expect(row_count() > 2 && row(1).input == GameInput::A, "In game does not start at A");
+        show_group(tabs::Group::Controller);
+        expect(group() == tabs::Group::Game, "the keyboard shows a Controller tab");
+        show_group(tabs::Group::Photo);
+        step_group(1);
+        expect(group() == tabs::Group::Game, "the keyboard's last tab does not step round to the first");
+        step_group(-1);
+        expect(group() == tabs::Group::Photo, "the keyboard's first tab does not step back round to the last");
+        bool badge_once = true;
+        for (int i = 0; i < row_count(); ++i) {
+            const bool expected = i == 1 && !photo_mode_enabled();
+            badge_once = badge_once && section_badge(i).empty() != expected;
+        }
+        expect(badge_once, "Photo mode's badge is not on its switch's row alone while it is off");
+        show_group(tabs::Group::Game);
 
         if (failures == 0) {
-            std::printf("CONTROLS_FOOT_SELFTEST_OK\n");
+            std::printf("CONTROLS_TABS_SELFTEST_OK\n");
         }
         return failures == 0 ? 0 : 1;
     }

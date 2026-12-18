@@ -64,6 +64,13 @@ void recomp_moment_refused(uint8_t* rdram, recomp_context* ctx);
 void recomp_moment_pending_load(uint8_t* rdram, recomp_context* ctx);
 void recomp_moment_load_into(uint8_t* rdram, recomp_context* ctx);
 void recomp_moment_boot_load(uint8_t* rdram, recomp_context* ctx);
+// Whether a second Z press in Switch targeting lets the lock go (the Gameplay row, 2026-12-17).
+void recomp_z_release(uint8_t* rdram, recomp_context* ctx);
+// Whether a tap of an aimable item's button only takes it out (the Gameplay row, 2026-12-16).
+void recomp_item_ready(uint8_t* rdram, recomp_context* ctx);
+// Save states (game/savestate.h): the one point in the frame loop, and the rebuild after a restore.
+void recomp_savestate_point(uint8_t* rdram, recomp_context* ctx);
+void recomp_savestate_rebuild(uint8_t* rdram, recomp_context* ctx);
 // The free camera on the right stick (upgrades phase 79): the rows as bits, the stick's axes,
 // and whether the camera holds the stick this frame.
 void recomp_free_camera_mode(uint8_t* rdram, recomp_context* ctx);

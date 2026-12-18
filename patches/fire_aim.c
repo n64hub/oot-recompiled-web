@@ -1,22 +1,24 @@
 // FIRE WHILE AIMING (the user, 2026-11-22: "set a specific key, button to shoot when something like
 // longshot, hookshot, bow, boomerang, slingshot or any other aimable item ... when aiming ... more like
-// a modern trigger like R2/right trigger"; "if fire while aiming isnt set, it works as it does, and if
-// set, it will be an override for all aiming fire actions"; "must also work for those items while z
-// targeting too"; "its up and ready, press down on the key/button pulls back/holds it and let go
-// fires").
+// a modern trigger like R2/right trigger"; "must also work for those items while z targeting too";
+// "its up and ready, press down on the key/button pulls back/holds it and let go fires").
 //
-// How the game fires a drawn item (z_player.c): its button pressed with the item up and ready starts
-// the draw (Player_ProcessItemButtons, sUseHeldItem), and the draw fires once it is drawn either by
-// itself (unk_860 below zero, which the ready pose func_8083501C sets) or, when the button is still held
-// after a shot, once the button is let go (unk_860 above zero, func_808353D8; func_808351D4 fires on
-// `unk_860 < 0 || !sHeldItemButtonIsHeldDown`). The same code runs in first person and Z targeting.
+// AN ADDED CONTROL, NOT A REPLACEMENT (the owner, 2026-12-16: "I don't necessarily want to hide the
+// real C press, and instead what I would want to do is make the fire while aim an additional control
+// rather than a replacement so user can do either"). With an aimable item in hand the game sees the
+// item's own button held while either it or the control is held, and pressed when either is pressed,
+// so the control does exactly what the button does: pressing pulls back and holds, letting go fires.
+// Confirmed by the owner in play the same day.
 //
-// With the control unbound nothing here touches anything. With it bound, while an aimable item is up
-// and ready, the control stands in for the item's own button: the game sees the button held while the
-// control is held and pressed when it is pressed, and never the button itself, so the button cannot
-// fire it. While the control is held the draw is the waiting kind, so pressing pulls back and holds,
-// and letting go fires. Called from the patched Play_Main (harness_warp.c) before the update reads the
-// frame's input.
+// The replacement it took over from, as first released, went wrong twice, which is why nothing here
+// hides the item's button or touches the draw:
+// - Hiding the button the boomerang's wind-up began from made the game throw it at once, since it
+//   throws the moment that button is let go (z_player.c, func_808358F0).
+// - Marking every held draw as loaded (unk_860 positive) kept a draw begun unloaded from ever nocking a
+//   shot (func_808351D4, func_808353D8), so the bow or slingshot fired empty.
+//
+// With the control unbound nothing here touches anything. Called from the patched Play_Main
+// (harness_warp.c) before the update reads the frame's input.
 #include "patches.h"
 
 #include "array_count.h"
@@ -33,13 +35,14 @@ DECLARE_FUNC(u32, recomp_fire_aim, void);
 #define FIRE_PRESSED 2
 #define FIRE_BOUND 4
 
-// The player's own (z_actor.c and z_player.c): an aimable item up and ready, the bow, the slingshot,
-// the hookshots and the boomerang, as the first person aim itself tests (func_8084ABD8).
-int func_8002DD78(Player* player);
-int func_808334B4(Player* this);
-
 // The buttons the player's items are used from, by Player.heldItemButton (z_player.c, sItemButtons).
 static const u16 sFireItemButtons[] = { BTN_B, BTN_CLEFT, BTN_CDOWN, BTN_CRIGHT };
+
+// An aimable item in Link's hand: the bow, the slingshot or a hookshot (each sets PLAYER_STATE1_3 as it
+// comes out), or the boomerang. Its button does something from here on, so the control does too.
+static s32 FireAim_ItemInHand(Player* player) {
+    return (player->stateFlags1 & (PLAYER_STATE1_3 | PLAYER_STATE1_USING_BOOMERANG)) != 0;
+}
 
 void FireAim_Input(PlayState* play) {
     u32 fire = recomp_fire_aim();
@@ -52,22 +55,18 @@ void FireAim_Input(PlayState* play) {
         return;
     }
     player = GET_PLAYER(play);
-    if ((player == NULL) || (!func_8002DD78(player) && !func_808334B4(player)) ||
-        (player->heldItemButton < 0) || (player->heldItemButton >= ARRAY_COUNT(sFireItemButtons))) {
+    if ((player == NULL) || (player->heldItemButton < 0) ||
+        (player->heldItemButton >= ARRAY_COUNT(sFireItemButtons))) {
+        return;
+    }
+    if (!FireAim_ItemInHand(player)) {
         return;
     }
     button = sFireItemButtons[player->heldItemButton];
     input = &play->state.input[0];
 
-    // The item's own button is the control's now.
-    input->cur.button &= ~button;
-    input->press.button &= ~button;
     if (fire & FIRE_HELD) {
         input->cur.button |= button;
-        // Held, the draw waits to be let go rather than firing itself once drawn.
-        if (player->unk_860 < 0) {
-            player->unk_860 = -player->unk_860;
-        }
     }
     if (fire & FIRE_PRESSED) {
         input->press.button |= button;

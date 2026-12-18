@@ -6,8 +6,8 @@
 // that spoke last is kept by family for the prompts. The logic is in ui_input_core.h.
 //
 // Keys: the arrows and W A S D move, Enter and X select, Escape and C go back, Delete and
-// Backspace clear, R restores a default, Q and Page Up and E and Page Down change section.
-// Pads: by button position (main/input.h, ui_pad).
+// Backspace clear, R restores a default, Q and E change section, Page Up and Page Down step a
+// page's tabs. Pads: by button position (main/input.h, ui_pad).
 
 #include "ui/input/ui_input_core.h"
 

@@ -83,8 +83,7 @@ namespace oot::ui::gradient {
             }
         }
 
-        // A hard stop (the cut, phase 88): two stops at one position change color within a texel,
-        // the way the cut's gold line starts exactly at the slant.
+        // A hard stop: two stops at one position change color within a texel.
         const Ramp hard = bake({ { 0.5f, { 0, 1, 0, 1 } }, { 0.5f, { 1, 0, 0, 1 } } });
         const int before = static_cast<int>(0.5f * (RAMP_WIDTH - 1)) - 1;
         expect("before a hard stop is the first color", hard.pixels[before * 4 + 1], 255);

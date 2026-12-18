@@ -4,6 +4,8 @@
 #include "main/input_bindings.h"
 #include "main/keyvalue.h"
 
+#include "ui/input/ui_input_core.h"
+#include "ui/ui_settings.h"
 #include "ui_tokens.h"
 
 #include <SDL.h>
@@ -13,8 +15,10 @@
 #include <cmath>
 #include <cstdio>
 #include <fstream>
+#include <map>
 #include <memory>
 #include <mutex>
+#include <tuple>
 #include <unordered_set>
 #include <vector>
 
@@ -38,6 +42,9 @@ namespace oot::input::devices {
             // The left stick's four directions as the interface last read them (ui_pad), for
             // the release threshold: a direction holds until the stick falls back past it.
             uint32_t ui_stick = 0;
+            // Each axis read as a button, as last read (axis_as_button): bit index * 2 + 1 for its
+            // negative side, a raw joystick's from bit 16. Kept for the release threshold.
+            mutable uint64_t axis_held = 0;
         };
 
         struct VirtualEvent {
@@ -71,11 +78,16 @@ namespace oot::input::devices {
             std::vector<BindingSlot> moved;   // the slots the bound key or button was taken off
         };
         Capture g_capture;
+        // What each slot's capture took off other slots this run, by device (the keyboard or a pad's
+        // GUID), input and slot, so a later capture of that slot can give it back (finish_capture).
+        using TakenKey = std::tuple<std::string, int, int>;
+        std::map<TakenKey, std::vector<BindingSlot>> g_taken;
         // The capture is armed from the render thread (the controls document) and fed from the
         // pump, so it has a mutex of its own. Taken before g_mutex, never after it.
         std::mutex g_capture_mutex;
 
         constexpr int AXIS_AS_BUTTON_THRESHOLD = 16384;   // half deflection
+        constexpr int AXIS_AS_BUTTON_RELEASE = 8192;      // a quarter: where a held one lets go
         constexpr uint32_t RUMBLE_PULSE_MS = 500;
         constexpr uint32_t RUMBLE_REFRESH_MS = 200;
         constexpr uint32_t CAPTURE_TIMEOUT_MS = 5000;
@@ -337,6 +349,22 @@ namespace oot::input::devices {
             }
         }
 
+        // AN AXIS AS A BUTTON (2026-12-16, the Z target that would not let go; confirmed by the owner
+        // 2026-12-17): pressed past half its travel and held until it falls under a quarter, so a
+        // trigger resting near half cannot press twice. `value` is the reading toward the bound side.
+        bool axis_as_button(bool was, int value) {
+            return value >= (was ? AXIS_AS_BUTTON_RELEASE : AXIS_AS_BUTTON_THRESHOLD);
+        }
+
+        // The same, for a pad's axis, keeping what it last read in the pad (bit -1: kept nowhere, so
+        // it presses and lets go at half).
+        bool held_axis(const Pad& pad, int bit, int value) {
+            const uint64_t mask = (bit >= 0) ? (uint64_t{ 1 } << bit) : 0;
+            const bool now = axis_as_button((pad.axis_held & mask) != 0, value);
+            pad.axis_held = now ? (pad.axis_held | mask) : (pad.axis_held & ~mask);
+            return now;
+        }
+
         // Whether a field is active on a pad, as a button.
         bool field_active(const Pad& pad, const Field& f) {
             switch (f.kind) {
@@ -344,17 +372,25 @@ namespace oot::input::devices {
                     return pad.controller != nullptr && f.index < SDL_CONTROLLER_BUTTON_MAX &&
                            SDL_GameControllerGetButton(pad.controller, static_cast<SDL_GameControllerButton>(f.index)) != 0;
                 case FieldKind::ControllerAxisPositive:
-                    return pad.controller != nullptr && f.index < SDL_CONTROLLER_AXIS_MAX &&
-                           SDL_GameControllerGetAxis(pad.controller, static_cast<SDL_GameControllerAxis>(f.index)) >= AXIS_AS_BUTTON_THRESHOLD;
-                case FieldKind::ControllerAxisNegative:
-                    return pad.controller != nullptr && f.index < SDL_CONTROLLER_AXIS_MAX &&
-                           SDL_GameControllerGetAxis(pad.controller, static_cast<SDL_GameControllerAxis>(f.index)) <= -AXIS_AS_BUTTON_THRESHOLD;
+                case FieldKind::ControllerAxisNegative: {
+                    if (pad.controller == nullptr || f.index >= SDL_CONTROLLER_AXIS_MAX) {
+                        return false;
+                    }
+                    const bool negative = f.kind == FieldKind::ControllerAxisNegative;
+                    const int raw = SDL_GameControllerGetAxis(pad.controller, static_cast<SDL_GameControllerAxis>(f.index));
+                    return held_axis(pad, f.index * 2 + (negative ? 1 : 0), negative ? -raw : raw);
+                }
                 case FieldKind::JoystickButton:
                     return f.index < SDL_JoystickNumButtons(pad.joystick) && SDL_JoystickGetButton(pad.joystick, f.index) != 0;
                 case FieldKind::JoystickAxisPositive:
-                    return f.index < SDL_JoystickNumAxes(pad.joystick) && SDL_JoystickGetAxis(pad.joystick, f.index) >= AXIS_AS_BUTTON_THRESHOLD;
-                case FieldKind::JoystickAxisNegative:
-                    return f.index < SDL_JoystickNumAxes(pad.joystick) && SDL_JoystickGetAxis(pad.joystick, f.index) <= -AXIS_AS_BUTTON_THRESHOLD;
+                case FieldKind::JoystickAxisNegative: {
+                    if (f.index >= SDL_JoystickNumAxes(pad.joystick)) {
+                        return false;
+                    }
+                    const bool negative = f.kind == FieldKind::JoystickAxisNegative;
+                    const int raw = SDL_JoystickGetAxis(pad.joystick, f.index);
+                    return held_axis(pad, (f.index < 24) ? 16 + f.index * 2 + (negative ? 1 : 0) : -1, negative ? -raw : raw);
+                }
                 case FieldKind::JoystickHat: {
                     if (f.index >= SDL_JoystickNumHats(pad.joystick)) {
                         return false;
@@ -709,7 +745,10 @@ namespace oot::input::devices {
             return true;
         }
 
-        enum Bit { Up, Down, Left, Right, Accept, Back, Clear, Default, SectionPrev, SectionNext };
+        // In the order of the interface's actions, which read these bits.
+        enum Bit { Up, Down, Left, Right, Accept, Back, Clear, Default, SectionPrev, SectionNext, TabPrev, TabNext };
+        static_assert(static_cast<int>(TabNext) == static_cast<int>(oot::ui::input::LAST_ACTION),
+                      "a pad's menu bits follow ui_input_core.h's actions one for one");
         auto set = [&](Bit b, bool on) {
             if (on) out.held |= uint32_t{ 1 } << b;
         };
@@ -734,6 +773,11 @@ namespace oot::input::devices {
             set(Default, button(SDL_CONTROLLER_BUTTON_Y));
             set(SectionPrev, button(SDL_CONTROLLER_BUTTON_LEFTSHOULDER));
             set(SectionNext, button(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER));
+            // The triggers step a page's tabs (the Controls page's, 2026-12-17), held past the stick's
+            // threshold and let go under its release, as the stick's directions are.
+            const auto trigger = [&](SDL_GameControllerAxis a) { return SDL_GameControllerGetAxis(pad.controller, a) / 32767.0f; };
+            set(TabPrev, stick(TabPrev, trigger(SDL_CONTROLLER_AXIS_TRIGGERLEFT)));
+            set(TabNext, stick(TabNext, trigger(SDL_CONTROLLER_AXIS_TRIGGERRIGHT)));
         }
         else {
             const InputBindings& map = map_for(profile_of(pad, *bindings));
@@ -854,6 +898,13 @@ namespace oot::input::devices {
             return 1;
         };
         auto close_to = [](float a, float b) { return std::fabs(a - b) < 1e-4f; };
+
+        // AN AXIS AS A BUTTON: past half presses, and a held one lets go only under a quarter.
+        if (axis_as_button(false, 16000) || !axis_as_button(false, 16384)) return fail("an axis did not press at half");
+        if (!axis_as_button(true, 12000)) return fail("a held trigger let go above a quarter");
+        if (axis_as_button(true, 8000)) return fail("a held trigger did not let go under a quarter");
+        if (axis_as_button(false, 12000)) return fail("a released trigger pressed again under half");
+        if (axis_as_button(false, -20000)) return fail("an axis pressed toward the other side");
 
         // FIRE WHILE AIMING: held and pressed a frame at a time; after a gap (a menu) a hold that
         // began during it is silent until let go, and a hold that ran through it is kept.
@@ -1104,25 +1155,32 @@ namespace oot::input::devices {
         // would clash with on the same device (input_bindings.h, bind_moving).
         void finish_capture(const Field& field) {
             Bindings updated = *live();
-            if (g_capture.pad_slot < 0) {
-                g_capture.moved = bind_moving(updated.keyboard, true, g_capture.input, g_capture.slot, field);
-            }
-            else {
-                std::string guid;
-                {
-                    std::lock_guard<std::mutex> lock(g_mutex);
-                    if (g_capture.pad_slot >= static_cast<int>(g_pads.size())) {
-                        g_capture.status = CaptureStatus::Canceled;
-                        return;
-                    }
-                    guid = g_pads[static_cast<size_t>(g_capture.pad_slot)].info.guid;
+            const bool keyboard = g_capture.pad_slot < 0;
+            std::string scope = "keyboard";
+            if (!keyboard) {
+                std::lock_guard<std::mutex> lock(g_mutex);
+                if (g_capture.pad_slot >= static_cast<int>(g_pads.size())) {
+                    g_capture.status = CaptureStatus::Canceled;
+                    return;
                 }
-                Profile& profile = profile_for(updated, guid);
-                g_capture.moved = bind_moving(profile.bindings, false, g_capture.input, g_capture.slot, field);
+                scope = g_pads[static_cast<size_t>(g_capture.pad_slot)].info.guid;
             }
+            InputBindings& map = keyboard ? updated.keyboard : profile_for(updated, scope).bindings;
+            const Field old = map[static_cast<size_t>(g_capture.input)][static_cast<size_t>(g_capture.slot)];
+            g_capture.moved = bind_moving(map, keyboard, g_capture.input, g_capture.slot, field);
             for (const BindingSlot& m : g_capture.moved) {
                 std::fprintf(stderr, "[input] capture took it off %s slot %d\n", input_key(m.input), m.slot);
             }
+            // What this slot's old binding took off other slots goes back to them (input_bindings.h,
+            // give_back), and what this bind took is kept for the next time the slot changes.
+            const TakenKey key{ scope, static_cast<int>(g_capture.input), g_capture.slot };
+            if (old != field) {
+                for (const BindingSlot& g : give_back(map, old, g_taken[key])) {
+                    std::fprintf(stderr, "[input] capture gave %s back to %s slot %d\n", field_to_string(old).c_str(),
+                                 input_key(g.input), g.slot);
+                }
+            }
+            g_taken[key] = g_capture.moved;
             set_live(updated);
             const bool saved = save_live();
             g_capture.status = CaptureStatus::Bound;

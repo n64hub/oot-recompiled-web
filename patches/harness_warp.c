@@ -22,6 +22,8 @@
 #include "menu_music.h"
 #include "menu_sounds.h"
 #include "misc_funcs.h"
+#include "moments.h"
+#include "savestate.h"
 
 #include "environment.h"
 #include "memory_utils.h"
@@ -121,6 +123,11 @@ s32 recomp_moment_load_into(u32 saveAddr, u32 contextAddr, u32 placeAddr);
 // At the console logo, before any frame: the slot of the newest moment when Resume on start
 // is on and it is staged for a boot resume, or a negative number. Asked once per launch.
 s32 recomp_moment_boot_load(void);
+// The scene a resume in play is leaving, whose record in the save is the moment's until the scene
+// closes; -1 when no resume is under way. Moment_SaveSceneFlagsOnExit reads it.
+static s32 sMomentLeavingScene = -1;
+// The moment's age, held back from the save until the scene being left has closed (Moment_Resume).
+static s32 sMomentArrivingAge;
 
 // Is this a frame a moment may be taken on, or restored into? 0 when it is; the reason when not.
 static s32 Moment_Unsafe(PlayState* play) {
@@ -155,6 +162,47 @@ static s32 Moment_Unsafe(PlayState* play) {
 
 static void Moment_WriteBack(void);
 
+// WHAT A MOMENT DOES NOT HOLD ENDS WITH THE LOAD (a player's report of 2026-12-16: a moment saved
+// before the running man's race and loaded during it left the race's counter running on, through
+// every load, until Reset). The timers, the game's temporary event flags (a race under way, a
+// horse race's state), horseback archery's state, a dog following Link, and rupees and hearts
+// still being paid into the counters live outside the save block, so a resume in play carried
+// them from the session it replaced. Opening a file clears every one (FileSelect_LoadGame, and
+// Moment_BootResume below does the same); this is that, for a resume in play. A scene that needs
+// a timer, such as a hot room or the tower's collapse, starts it again as it opens.
+static void Moment_EndSession(void) {
+    gSaveContext.timerState = TIMER_STATE_OFF;
+    gSaveContext.subTimerState = SUBTIMER_STATE_OFF;
+    gSaveContext.eventInf[0] = 0;
+    gSaveContext.eventInf[1] = 0;
+    gSaveContext.eventInf[2] = 0;
+    gSaveContext.eventInf[3] = 0;
+    gSaveContext.minigameState = 0;
+    gSaveContext.dogParams = 0;
+    gSaveContext.rupeeAccumulator = 0;
+    gSaveContext.healthAccumulator = 0;
+}
+
+// THE SCENE'S EXIT, FROM func_80031C3C (patches/actor_registry_patches.c, the game's
+// Actor_CleanupContext). The game copies the flags of the scene it is leaving (its chests opened,
+// switches pressed, rooms cleared, items collected) out of the actor context into the save there,
+// which is right for every exit but one: a resume in play has already written the moment's save
+// block, and the copy then put the live flags back over the moment's record of this scene (a
+// player's report of 2026-12-16: a moment from before Bottom of the Well, loaded inside it after
+// the Lens of Truth, left the water drained, Dead Hand beaten and the Lens's chest open, with no
+// Lens; and a dungeon key gone the same way). So the copy is skipped once, for the scene the
+// resume is leaving, and the save keeps the moment's record for it. Every actor is gone by now,
+// the player included, so this is also where the moment's age goes into the save (Moment_Resume).
+void Moment_SaveSceneFlagsOnExit(PlayState* play) {
+    if (sMomentLeavingScene == play->sceneId) {
+        sMomentLeavingScene = -1;
+        gSaveContext.save.linkAge = sMomentArrivingAge;
+        return;
+    }
+    sMomentLeavingScene = -1;
+    Play_SaveSceneFlags(play);
+}
+
 // THE RESUME IS THE WAY FARORE'S WIND RETURNS (phase 76). The game already has a path that takes
 // the player to a stored spot in a stored scene without a void out and without the arrival
 // cutscene: respawnFlag 3 with the TOP respawn record filled (z_player.c, the Farore's Wind
@@ -165,8 +213,7 @@ static void Moment_WriteBack(void);
 // invents a way to place a player.
 static void Moment_Resume(PlayState* play, s32 slot) {
     s32 reason = Moment_Unsafe(play);
-    RespawnData* top;
-    s32 i;
+    s32 sceneAge = gSaveContext.save.linkAge;
 
     if (reason != 0) {
         recomp_moment_refused(slot, reason);
@@ -176,6 +223,25 @@ static void Moment_Resume(PlayState* play, s32 slot) {
         return;
     }
     Moment_WriteBack();
+
+    // The fixes of 2026-12-16 and 2026-12-17, for a save loaded to its place only (one made before
+    // save states, or with a state from another version). Kept without a switch: the owner leaves
+    // this path untested ("the old moments is unreliable"), and each fix only mends what it broke.
+    sMomentLeavingScene = play->sceneId;
+    Moment_EndSession();
+    // LINK LEAVES AT THE MOMENT'S AGE, AND ONLY ONCE THE SCENE HAS CLOSED. The scene keeps drawing
+    // until its exit fades out, and the player's draw picks its hands, face, sword, shield and boots
+    // by the save's age every frame (z_player_lib.c), out of the one age's model the scene loaded.
+    // With the moment's age written straight in, a moment of the other age drew those pieces from
+    // the wrong model, and the renderer crashed on the garbage (the owner's report of 2026-12-17:
+    // adult in the Temple of Time, a reserved child moment at Zora's Domain, a crash on the next
+    // frame). So the save keeps the scene's age until the scene closes, and the scene's own age as
+    // the one it leaves at: Play_Destroy then swaps no gear (the save's gear is already the
+    // moment's), Player_Destroy writes that same age back, and Moment_SaveSceneFlagsOnExit, which
+    // runs after every actor is gone, puts the moment's age in before the next scene loads its Link.
+    sMomentArrivingAge = gSaveContext.save.linkAge;
+    gSaveContext.save.linkAge = sceneAge;
+    play->linkAgeOnLoad = sceneAge;
 
     // And the scene, through the game's own exit, as the warp does.
     play->nextEntranceIndex = (s16)sMomentPlace.entrance;
@@ -332,6 +398,14 @@ static void Moment_Capture(PlayState* play, s32 slot) {
     s32 reason = Moment_Unsafe(play);
     s32 i;
 
+    // SAVED ANYWHERE (the owner, 2026-12-16: "allow saving even in dialogs or menus etc"). A save
+    // state of the same frame goes with every moment now (patches/savestate.c), and the state is what
+    // loads; the moment is its fallback after an update. So a transition, a cutscene, a text box or
+    // the pause menu no longer refuse the capture. Out of play, without a player or out of health
+    // still do: there is no moment to keep there.
+    if ((reason >= 2) && (reason <= 5)) {
+        reason = 0;
+    }
     if (reason != 0) {
         recomp_moment_refused(slot, reason);
         return;
@@ -421,6 +495,10 @@ RECOMP_PATCH void Play_Main(GameState* thisx) {
 
     // @recomp One call, first thing, so the count is of updates that STARTED.
     recomp_note_play_tick();
+
+    // @recomp Once after a save state was put back: the actors' identities and the scene's lights
+    // rebuilt from the restored play state, before anything draws them (patches/savestate.c).
+    SaveState_Rebuild(this);
 
     // @recomp Phase 52: whether the scene is READY, for the freeze's own count. The room's DMA
     // is done (status 0, a segment set) and no object slot is still waiting on its load (a

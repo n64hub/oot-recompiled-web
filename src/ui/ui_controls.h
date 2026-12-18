@@ -5,6 +5,7 @@
 
 #include "main/input_bindings.h"
 #include "ui/models/rows_model.h"
+#include "ui/ui_controls_tabs.h"
 
 // The controls document's model: the rows it shows for the device it is showing, and the
 // actions the shell applies to them. It reads and writes the bindings through
@@ -82,12 +83,9 @@ namespace oot::ui::controls {
     // other row. Read whenever the rows are drawn, so turning the row On takes it away.
     std::string row_badge(int index);
 
-    // A SECTION OF ITS OWN (the user, 2026-10-09: "a dedicated section within the controls panel,
-    // like after a divider, because those would explicitly ... be controlled within photo mode"):
-    // the name of the section row `index` begins (Photo mode, at its toggle, with its camera's
-    // rows after it), empty for every other row. Its badge stands on the divider, not on each row:
-    // the setting it needs while that is Off, empty once it is On.
-    std::string section_before(int index);
+    // PHOTO MODE'S BADGE, on a divider over its tab's first row rather than on each row (the user,
+    // 2026-10-09: its controls "would explicitly ... be controlled within photo mode"): the setting
+    // its rows need while that is Off, at its switch's row; empty once it is On, and for every other row.
     std::string section_badge(int index);
 
     // Left and right. The device row cycles, the deadzone steps by five, rumble toggles, and
@@ -102,13 +100,17 @@ namespace oot::ui::controls {
     std::vector<rows::Row> top_views();
     std::vector<rows::Row> foot_views();
 
-    // THE HEADING AFTER THE BINDINGS (the owner, 2026-12-03: "stick deadzone, gyro settings and rumble
-    // all fall under photo mode because no separation was build"): the first row below them gets a
-    // divider naming what they belong to, Controller on a pad and Keyboard on the keyboard, so none
-    // reads as part of the Photo mode section above. Used by foot_views and the rows dump.
-    void head_foot(std::vector<rows::Row>& foot, bool pad);
-    // The heading's check, run by --controls-selftest: 0 when it is right on both kinds of device.
-    int foot_selftest();
+    // THE TABS (ui_controls_tabs.h; the owner, 2026-12-16): the page shows one group of rows at a time
+    // under the Device row, and Reset under every one. The device's tabs in order, the one shown, and a
+    // move to another, which rebuilds the rows; a switch of device keeps the tab unless the new device
+    // lacks it (the Controller tab on the keyboard), when it goes back to In game.
+    std::vector<tabs::Group> groups();
+    tabs::Group group();
+    void show_group(tabs::Group group);
+    void step_group(int direction);
+    // The tabs' rows on the keyboard, run by --controls-selftest: 0 when each tab holds its own
+    // controls in order between the Device row and Reset, and no pad's rows.
+    int tabs_selftest();
 
     // The same rows from given values, for the rows dump the layout check reads.
     rows::Row device_view(int n, const std::string& name, int device, int count);

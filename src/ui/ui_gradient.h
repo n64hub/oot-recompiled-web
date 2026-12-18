@@ -19,8 +19,8 @@ namespace oot::ui::gradient {
         float rgba[4];    // premultiplied, 0 to 1
     };
 
-    // 1024 texels, so a hard stop (the cut's gold edge, phase 88) stays within a pixel across a
-    // panel the height of a 1080 line window.
+    // 1024 texels, so a hard stop stays within a pixel across a panel the height of a 1080 line
+    // window.
     constexpr int RAMP_WIDTH = 1024;
 
     struct Ramp {
